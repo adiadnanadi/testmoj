@@ -1351,10 +1351,17 @@ async function requestTest(form, source, providerId, key, model) {
     const slowHint = setTimeout(() => {
       try {
         if ($('loadingOverlay').classList.contains('active')) {
-          setLoadingPct(35, 'Model još generiše test... sporiji besplatni modeli mogu potrajati i do nekoliko minuta.');
+          setLoadingPct(35, 'Model još generiše test... besplatni modeli mogu potrajati do 2–3 minute.');
         }
       } catch (_) {}
-    }, 30000);
+    }, 25000);
+    const verySlowHint = setTimeout(() => {
+      try {
+        if ($('loadingOverlay').classList.contains('active')) {
+          setLoadingPct(40, 'Još čekamo odgovor modela... Ako ne odgovori na vrijeme, javit ćemo grešku pa možeš probati drugi model ili smanjiti broj pitanja.');
+        }
+      } catch (_) {}
+    }, 75000);
 
     let data;
     try {
@@ -1373,6 +1380,7 @@ async function requestTest(form, source, providerId, key, model) {
       throw err;
     } finally {
       clearTimeout(slowHint);
+      clearTimeout(verySlowHint);
     }
 
     try {

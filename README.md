@@ -152,6 +152,7 @@ Za osvježavanje liste modela: `{ "action": "listModels", "provider": "groq", "a
 ## Ograničenja i savjeti
 
 - Besplatni planovi imaju stroge limite (broj zahtjeva po minuti/danu). Ako dobiješ poruku o limitu ili kvoti, sačekaj malo ili pređi na drugi provajder/model.
+- Odgovor provajdera se čita kao stream: ako provajder ućuti 60 s ili generisanje pređe 3 minute, zahtjev se prekida uz jasnu poruku, a brzi zastoj (npr. veza bez odgovora) automatski se ponovi još jednom. Ako i tada ne uspije, probaj drugi model ili smanji broj pitanja.
 - Ako je PDF skeniran (nema tekstualni sloj), čitanje neće dati tekst — tada zalijepi tekst ručno u polje.
 - Za jednostrani test preporučuje se do ~16 pitanja, za dvostrani do ~28 pitanja; previše pitanja se ne može fizički smjestiti ni uz najzbijeniji raspored.
 - Ako model vrati prekinut odgovor ili nevalidan JSON, pokušaj ponovo ili izaberi drugi model (npr. `gemini-3.5-flash-lite` ili `openai/gpt-oss-120b`).

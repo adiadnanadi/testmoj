@@ -12,20 +12,27 @@
  */
 
 /*
- * Vercel funkcija ima maxDuration 300 s (Fluid Compute), pa ostavljamo ~15 s
- * rezerve da aplikacija na vrijeme dobije urednu JSON grešku umjesto prekida.
+ * Vercel funkcija ima maxDuration 300 s (Fluid Compute). Poziv provajderu ide
+ * preko streaminga (SSE) i prekida se čim provajder ućuti ili prekorači
+ * ukupno vrijeme — tako korisnik ne čeka 5 minuta na grešku, a prolazni
+ * zastoj se automatski ponovi. Sva tri roka zajedno ostaju daleko ispod 300 s.
  */
-const REQUEST_TIMEOUT_MS = 285000;
+const CONNECT_TIMEOUT_MS = 25000;
+const STREAM_IDLE_TIMEOUT_MS = 60000;
+const STREAM_TOTAL_TIMEOUT_MS = 180000;
+/* Ako prvi pokušaj padne na vrijeme unutar ovog limita, ponovi ga još jednom. */
+const TIMEOUT_RETRY_MAX_ELAPSED_MS = 65000;
 const DEFAULT_MAX_TOKENS = 6400;
 const MAX_TOKENS_LIMIT = 16000;
 /* Kratki pauze prije ponovnog pokušaja kada je model preopterećen (503). */
 const OVERLOAD_RETRY_DELAYS = [1200, 3000];
 
 class ProviderError extends Error {
-  constructor(message, status = 502) {
+  constructor(message, status = 502, retryable = false) {
     super(message);
     this.name = 'ProviderError';
     this.status = status;
+    this.retryable = retryable;
   }
 }
 
@@ -64,7 +71,7 @@ const PROVIDERS = {
   },
 };
 
-function fetchWithTimeout(url, options, timeoutMs = REQUEST_TIMEOUT_MS) {
+function fetchWithTimeout(url, options, timeoutMs = 15000) {
   const opts = { ...options };
   if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
     opts.signal = AbortSignal.timeout(timeoutMs);
@@ -74,6 +81,171 @@ function fetchWithTimeout(url, options, timeoutMs = REQUEST_TIMEOUT_MS) {
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function timeoutProviderError(kind) {
+  let msg;
+  if (kind === 'connect') {
+    msg = `AI provajder se nije javio u ${Math.round(CONNECT_TIMEOUT_MS / 1000)} sekundi (veza je ostala bez odgovora).`;
+  } else if (kind === 'idle') {
+    msg = `AI model je prestao da odgovara usred generisanja (nije poslao ništa ${Math.round(STREAM_IDLE_TIMEOUT_MS / 1000)} sekundi).`;
+  } else {
+    msg = `AI model nije završio generisanje u ${Math.round(STREAM_TOTAL_TIMEOUT_MS / 1000)} sekundi (predugo za besplatan model).`;
+  }
+  return new ProviderError(
+    msg + ' Pokušaj ponovo ili izaberi drugi model/provajder.',
+    504,
+    true
+  );
+}
+
+function createTimeoutGuard() {
+  const controller = new AbortController();
+  let reason = '';
+  const abortWith = (why) => {
+    if (!reason) {
+      reason = why;
+      try { controller.abort(); } catch (_) {}
+    }
+  };
+  const connectTimer = setTimeout(() => abortWith('connect'), CONNECT_TIMEOUT_MS);
+  const totalTimer = setTimeout(() => abortWith('total'), STREAM_TOTAL_TIMEOUT_MS);
+  let idleTimer = null;
+  const touch = () => {
+    clearTimeout(connectTimer);
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => abortWith('idle'), STREAM_IDLE_TIMEOUT_MS);
+  };
+  const clear = () => {
+    clearTimeout(connectTimer);
+    clearTimeout(totalTimer);
+    if (idleTimer) clearTimeout(idleTimer);
+  };
+  return {
+    signal: controller.signal,
+    touch,
+    clear,
+    reason: () => reason,
+  };
+}
+
+/* Parsira jedan SSE blok (do praznog reda); vraća true kad stigne [DONE]. */
+function processSseBlock(block, onEvent) {
+  const dataLines = [];
+  for (const rawLine of block.split('\n')) {
+    const line = rawLine.replace(/\r$/, '');
+    if (!line || line.startsWith(':')) continue;
+    if (line.startsWith('data:')) dataLines.push(line.slice(5).replace(/^ /, ''));
+  }
+  if (!dataLines.length) return false;
+  const payload = dataLines.join('\n').trim();
+  if (!payload) return false;
+  if (payload === '[DONE]') return true;
+  let json;
+  try {
+    json = JSON.parse(payload);
+  } catch (_) {
+    return false;
+  }
+  onEvent(json);
+  return false;
+}
+
+/*
+ * POST zahtjev sa streamingom. Vraća { nonStream, raw } — nonStream je
+ * parsiran JSON ako provajder ipak pošalje običan JSON umjesto SSE događaja,
+ * a inače su svi događaji već obrađeni kroz onEvent.
+ */
+async function streamSse(url, headers, body, key, model, onEvent) {
+  const guard = createTimeoutGuard();
+  let res;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: guard.signal,
+    });
+  } catch (err) {
+    guard.clear();
+    if (guard.reason()) throw timeoutProviderError(guard.reason());
+    throw err;
+  }
+  guard.touch();
+
+  if (!res.ok) {
+    let raw = '';
+    try { raw = await res.text(); } catch (_) { raw = ''; }
+    guard.clear();
+    let data = null;
+    try { data = raw ? JSON.parse(raw) : null; } catch (_) { data = null; }
+    throwUpstream(res.status, data, raw, key, model);
+  }
+
+  const ctype = String(res.headers.get('content-type') || '').toLowerCase();
+  if (ctype.includes('application/json')) {
+    let raw = '';
+    try {
+      raw = await res.text();
+      guard.touch();
+    } catch (err) {
+      guard.clear();
+      if (guard.reason()) throw timeoutProviderError(guard.reason());
+      throw err;
+    }
+    guard.clear();
+    let data = null;
+    try { data = raw ? JSON.parse(raw) : null; } catch (_) { data = null; }
+    if (data && data.error) throwUpstream(502, data, raw, key, model);
+    return { nonStream: data, raw };
+  }
+
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    guard.clear();
+    throw new ProviderError('AI provajder je vratio odgovor koji nije moguće pročitati. Pokušaj ponovo.');
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let sawDone = false;
+  try {
+    while (!sawDone) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      guard.touch();
+      buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, '\n');
+      let sep;
+      while ((sep = buffer.indexOf('\n\n')) !== -1) {
+        const block = buffer.slice(0, sep);
+        buffer = buffer.slice(sep + 2);
+        if (processSseBlock(block, onEvent)) {
+          sawDone = true;
+          break;
+        }
+      }
+    }
+    if (!sawDone) {
+      const tail = (buffer + decoder.decode()).replace(/\r\n/g, '\n');
+      if (tail.trim()) processSseBlock(tail, onEvent);
+    }
+    if (sawDone) {
+      try { await reader.cancel(); } catch (_) {}
+    }
+  } catch (err) {
+    guard.clear();
+    if (guard.reason()) throw timeoutProviderError(guard.reason());
+    if (err && (err.name === 'AbortError' || err.name === 'TimeoutError')) {
+      throw timeoutProviderError('idle');
+    }
+    if (err && err.name === 'TypeError') {
+      throw new ProviderError('Veza sa AI provajderom je prekinuta usred generisanja. Pokušaj ponovo.', 502, true);
+    }
+    throw err;
+  } finally {
+    guard.clear();
+  }
+  return { nonStream: null, raw: '' };
 }
 
 function stripKey(text, key) {
@@ -154,7 +326,8 @@ function throwUpstream(status, data, raw, key, model) {
   ) {
     throw new ProviderError(
       `AI provajder je trenutno preopterećen (${status} — velika potražnja za modelom). Sačekaj malo i pokušaj ponovo ili izaberi drugi model/provajder.${suffix}`,
-      503
+      503,
+      true
     );
   }
 
@@ -167,49 +340,15 @@ function throwUpstream(status, data, raw, key, model) {
 
   throw new ProviderError(
     `AI provajder je trenutno vratio grešku (${status}). Pokušaj ponovo.${suffix}`,
-    502
+    502,
+    status >= 500
   );
 }
 
-async function callOpenAiCompatible(url, opts, extraHeaders = {}) {
-  const { key, model, system, prompt, maxTokens, temperature, reasoningEffort } = opts;
-
-  const messages = [];
-  if (system && system.trim()) messages.push({ role: 'system', content: system });
-  messages.push({ role: 'user', content: prompt });
-
-  const payload = {
-    model,
-    messages,
-    temperature,
-    max_tokens: maxTokens,
-    stream: false,
-  };
-  if (reasoningEffort) payload.reasoning_effort = reasoningEffort;
-
-  const res = await fetchWithTimeout(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${key}`,
-      ...extraHeaders,
-    },
-    body: JSON.stringify(payload),
-  });
-
-  const raw = await res.text();
-  let data = null;
-  try {
-    data = raw ? JSON.parse(raw) : null;
-  } catch (_) {
-    data = null;
-  }
-
-  if (!res.ok) throwUpstream(res.status, data, raw, key, model);
-
+function extractOpenAiResult(data, raw, key, model) {
   const choice = data && Array.isArray(data.choices) ? data.choices[0] : null;
   if (!choice) {
-    if (data && data.error) throwUpstream(502, data, raw, key, model);
+    if (data && data.error) throwUpstream(502, data, raw || JSON.stringify(data), key, model);
     throw new ProviderError('AI provajder je vratio prazan ili neočekivan odgovor.');
   }
 
@@ -234,6 +373,79 @@ async function callOpenAiCompatible(url, opts, extraHeaders = {}) {
   }
 
   const finish = choice.finish_reason || 'stop';
+  return {
+    content: text,
+    finishReason: finish === 'length' ? 'length' : finish === 'stop' ? 'stop' : String(finish),
+  };
+}
+
+function appendOpenAiDelta(delta, state) {
+  if (!delta) return;
+  const content = delta.content;
+  if (typeof content === 'string') {
+    state.text += content;
+  } else if (Array.isArray(content)) {
+    for (const part of content) {
+      if (typeof part === 'string') state.text += part;
+      else if (part && typeof part.text === 'string') state.text += part.text;
+    }
+  } else if (content && typeof content === 'object' && typeof content.text === 'string') {
+    state.text += content.text;
+  }
+  if (delta.refusal) state.refusal += String(delta.refusal);
+}
+
+async function callOpenAiCompatible(url, opts, extraHeaders = {}) {
+  const { key, model, system, prompt, maxTokens, temperature, reasoningEffort } = opts;
+
+  const messages = [];
+  if (system && system.trim()) messages.push({ role: 'system', content: system });
+  messages.push({ role: 'user', content: prompt });
+
+  const payload = {
+    model,
+    messages,
+    temperature,
+    max_tokens: maxTokens,
+    stream: true,
+  };
+  if (reasoningEffort) payload.reasoning_effort = reasoningEffort;
+
+  const state = { text: '', refusal: '', finishReason: '' };
+
+  const { nonStream, raw } = await streamSse(
+    url,
+    {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+      Authorization: `Bearer ${key}`,
+      ...extraHeaders,
+    },
+    payload,
+    key,
+    model,
+    (chunk) => {
+      if (chunk && chunk.error) {
+        throwUpstream(502, chunk, JSON.stringify(chunk), key, model);
+      }
+      const choice = chunk && Array.isArray(chunk.choices) ? chunk.choices[0] : null;
+      if (!choice) return;
+      appendOpenAiDelta(choice.delta || choice.message, state);
+      if (choice.finish_reason) state.finishReason = String(choice.finish_reason);
+    }
+  );
+
+  if (nonStream) return extractOpenAiResult(nonStream, raw, key, model);
+
+  const text = state.text.trim();
+  if (!text) {
+    if (state.refusal.trim()) {
+      throw new ProviderError(`Model je odbio zahtjev: ${state.refusal.trim().slice(0, 200)}`);
+    }
+    throw new ProviderError('Model nije vratio nikakav tekst. Pokušaj ponovo ili promijeni model.');
+  }
+
+  const finish = state.finishReason || 'stop';
   return {
     content: text,
     finishReason: finish === 'length' ? 'length' : finish === 'stop' ? 'stop' : String(finish),
@@ -291,10 +503,43 @@ function tpmAdjustedMaxTokens(message, currentMaxTokens) {
   return rounded < currentMaxTokens ? rounded : 0;
 }
 
+function applyGeminiChunk(data, state) {
+  if (!data) return;
+  const feedback = data.promptFeedback;
+  if (feedback && feedback.blockReason) state.blockReason = String(feedback.blockReason);
+  const cand = Array.isArray(data.candidates) ? data.candidates[0] : null;
+  if (!cand) return;
+  const parts = cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
+  for (const p of parts) {
+    if (p && p.thought !== true && typeof p.text === 'string') state.text += p.text;
+  }
+  if (cand.finishReason) state.finishReason = String(cand.finishReason);
+}
+
+function geminiResultFromState(state) {
+  if (state.blockReason) {
+    throw new ProviderError(
+      `Gemini je blokirao zahtjev (${state.blockReason}). Preformuliši napomene ili pokušaj drugi model.`
+    );
+  }
+  const text = state.text.trim();
+  if (!text) {
+    if (state.finishReason === 'SAFETY' || state.finishReason === 'PROHIBITED_CONTENT') {
+      throw new ProviderError('Gemini je blokirao odgovor zbog sigurnosnih pravila. Promijeni temu/napomene ili model.');
+    }
+    throw new ProviderError('Gemini nije vratio tekst. Pokušaj ponovo ili promijeni model.');
+  }
+  const fr = state.finishReason || 'STOP';
+  return {
+    content: text,
+    finishReason: fr === 'MAX_TOKENS' ? 'length' : fr === 'STOP' ? 'stop' : String(fr),
+  };
+}
+
 async function callGemini(opts) {
   const { key, model, system, prompt, maxTokens, temperature, json } = opts;
   const cleanModel = String(model).replace(/^models\//, '');
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:streamGenerateContent?alt=sse`;
 
   const generationConfig = {
     temperature,
@@ -312,54 +557,28 @@ async function callGemini(opts) {
     payload.systemInstruction = { parts: [{ text: system }] };
   }
 
-  const res = await fetchWithTimeout(url, {
-    method: 'POST',
-    headers: {
+  const state = { text: '', finishReason: '', blockReason: '' };
+
+  const { nonStream } = await streamSse(
+    url,
+    {
       'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
       'x-goog-api-key': key,
     },
-    body: JSON.stringify(payload),
-  });
-
-  const raw = await res.text();
-  let data = null;
-  try {
-    data = raw ? JSON.parse(raw) : null;
-  } catch (_) {
-    data = null;
-  }
-
-  if (!res.ok) throwUpstream(res.status, data, raw, key, cleanModel);
-
-  const feedback = data && data.promptFeedback;
-  if (feedback && feedback.blockReason) {
-    throw new ProviderError(
-      `Gemini je blokirao zahtjev (${feedback.blockReason}). Preformuliši napomene ili pokušaj drugi model.`
-    );
-  }
-
-  const cand = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
-  if (!cand) throw new ProviderError('Gemini nije vratio odgovor. Pokušaj ponovo ili promijeni model.');
-
-  const parts = cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
-  const text = parts
-    .filter((p) => p && p.thought !== true)
-    .map((p) => (typeof p.text === 'string' ? p.text : ''))
-    .join('')
-    .trim();
-
-  if (!text) {
-    if (cand.finishReason === 'SAFETY' || cand.finishReason === 'PROHIBITED_CONTENT') {
-      throw new ProviderError('Gemini je blokirao odgovor zbog sigurnosnih pravila. Promijeni temu/napomene ili model.');
+    payload,
+    key,
+    cleanModel,
+    (chunk) => {
+      if (chunk && chunk.error) {
+        throwUpstream(502, chunk, JSON.stringify(chunk), key, cleanModel);
+      }
+      applyGeminiChunk(chunk, state);
     }
-    throw new ProviderError('Gemini nije vratio tekst. Pokušaj ponovo ili promijeni model.');
-  }
+  );
 
-  const fr = cand.finishReason || 'STOP';
-  return {
-    content: text,
-    finishReason: fr === 'MAX_TOKENS' ? 'length' : fr === 'STOP' ? 'stop' : String(fr),
-  };
+  if (nonStream) applyGeminiChunk(nonStream, state);
+  return geminiResultFromState(state);
 }
 
 /* ==========================================================================
@@ -620,6 +839,7 @@ module.exports = async function handler(req, res) {
     const tokenCapPattern = /max[_ -]?(tokens?|completion|output)|maximum.{0,30}token|token.{0,20}(limit|large)|preduga|dužin/i;
     const tpmPattern = /tokens per minute|\btpm\b/i;
     let result;
+    let timeoutRetryUsed = false;
     for (let tokenTry = 0; tokenTry < 5; tokenTry++) {
       // Preopterećeni model (503) često proradi nakon par sekundi — pokušaj još 2 puta.
       const startedAt = Date.now();
@@ -640,6 +860,17 @@ module.exports = async function handler(req, res) {
         }
         break;
       } catch (err) {
+        // Brzi zastoj (nema veze / model ućutao) često je prolazan — ponovi jednom.
+        if (
+          !timeoutRetryUsed &&
+          err instanceof ProviderError &&
+          err.retryable &&
+          err.status === 504 &&
+          Date.now() - startedAt < TIMEOUT_RETRY_MAX_ELAPSED_MS
+        ) {
+          timeoutRetryUsed = true;
+          continue;
+        }
         if (
           tokenTry < 4 &&
           err instanceof ProviderError &&
@@ -680,7 +911,8 @@ module.exports = async function handler(req, res) {
     }
     if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
       return res.status(504).json({
-        error: `AI provajder nije odgovorio u ${Math.round(REQUEST_TIMEOUT_MS / 1000)} sekundi. Pokušaj ponovo ili izaberi drugi model.`,
+        error:
+          'AI provajder nije odgovorio na vrijeme. Pokušaj ponovo ili izaberi drugi model/provajder.',
       });
     }
     if (err && err.name === 'TypeError' && /fetch failed|network|ENOTFOUND|ECONN/i.test(String(err.message || ''))) {
