@@ -1,6 +1,6 @@
 # Testmoj — Generator testova iz gradiva
 
-**Živo:** [testmoj.vercel.app](https://testmoj.vercel.app)
+**Živo:** [testmoj-app.vercel.app](https://testmoj-app.vercel.app)
 
 Web aplikacija u kojoj nastavnik učita **PDF sa gradivom** (ili zalijepi tekst), izabere **tipove pitanja i broj pitanja**, izabere **besplatni AI provajder**, zalijepi **svoj besplatan API ključ** i dobije gotov školski test:
 
@@ -40,7 +40,7 @@ Za svaki tip moguće je označiti/odznačiti tip, promijeniti broj pitanja i bro
 
 ## Kako se koristi
 
-1. Otvori [testmoj.vercel.app](https://testmoj.vercel.app).
+1. Otvori [testmoj-app.vercel.app](https://testmoj-app.vercel.app).
 2. Izaberi provajdera (Gemini, Groq, OpenRouter, Mistral ili Cerebras).
 3. Nabavi besplatan API ključ preko linka iznad polja i zalijepi ga u polje **API ključ**.
 4. Klikni **Provjeri ključ** da potvrdiš da ključ i model rade (opciono, ali preporučeno).
@@ -89,10 +89,10 @@ Ako nemaš nijedan serverski ključ, jednostavno unesi svoj ključ u aplikaciji 
 
 ## Automatsko objavljivanje (GitHub → Vercel)
 
-- **Svaki push na granu `main` automatski se objavljuje** na https://testmoj.vercel.app.
+- **Svaki push na granu `main` automatski se objavljuje** na https://testmoj-app.vercel.app.
 - U repozitoriju je hook [`.githooks/post-commit`](.githooks/post-commit) (uključen komandom `git config core.hooksPath .githooks`), pa se **svaki lokalni `git commit` na grani `main` sam pusha na GitHub**, a Vercel zatim za nekoliko desetina sekundi objavi novu verziju.
 - Ručna objava (ako ikad zatreba): `npx vercel --prod`.
-- Ime projekta je **`testmoj`**, pa je produkcijska adresa `https://testmoj.vercel.app`.
+- Ime Vercel projekta je **`testmoj-app`**, pa je produkcijska adresa `https://testmoj-app.vercel.app`.
 - U **Project → Settings → Environment Variables** možeš (opciono) dodati `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `MISTRAL_API_KEY` i/ili `CEREBRAS_API_KEY`.
 - `vercel.json` produžava maksimalno trajanje funkcije `api/generate.js` na **300 sekundi**.
 

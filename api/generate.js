@@ -46,7 +46,7 @@ const PROVIDERS = {
     env: 'OPENROUTER_API_KEY',
     call: (opts) =>
       callOpenAiCompatible('https://openrouter.ai/api/v1/chat/completions', opts, {
-        'HTTP-Referer': 'https://testmoj.vercel.app',
+        'HTTP-Referer': 'https://testmoj-app.vercel.app',
         'X-Title': 'Testmoj',
       }),
   },

@@ -1548,7 +1548,7 @@ function renderPreview(test, form) {
     html += '</div>';
   }
 
-  html += '<div class="prep-foot"><span>Generisano pomoću testmoj.vercel.app</span><span>' + e(generatedMeta.filename || 'test') + '</span></div>';
+  html += '<div class="prep-foot"><span>Generisano pomoću testmoj-app.vercel.app</span><span>' + e(generatedMeta.filename || 'test') + '</span></div>';
   $('testPreview').innerHTML = html;
 }
 
