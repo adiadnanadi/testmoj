@@ -1,0 +1,9 @@
+{
+  "name": "testmoj",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Testmoj — generator školskih testova iz PDF-a ili teksta sa podrškom za besplatne AI provajdere (Gemini, Groq, OpenRouter, Mistral, Cerebras), LaTeX i PDF (1 ili 2 strane, rješenja i bodovanje).",
+  "scripts": {
+    "dev": "vercel dev"
+  }
+}

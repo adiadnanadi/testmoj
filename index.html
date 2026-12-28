@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="bs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Testmoj — Generator Testova iz Gradiva</title>
+<meta name="description" content="Napravi školski test za nekoliko sekundi: učitaj PDF ili zalijepi tekst, izaberi tipove pitanja i broj pitanja, a Testmoj generiše LaTeX i PDF sa rješenjima. Podrška za besplatne AI provajdere: Google Gemini, Groq, OpenRouter, Mistral i Cerebras.">
+<meta name="theme-color" content="#0f0f14">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=DM+Mono:wght@400;500&family=Lora:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23003a70'/%3E%3Ctext x='32' y='46' font-family='Georgia,serif' font-size='38' font-weight='bold' text-anchor='middle' fill='%23f1c94e'%3ET%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+
+<!-- Floating particles -->
+<div class="particles" id="particles"></div>
+
+<!-- Loading Overlay -->
+<div class="loading-overlay" id="loadingOverlay" role="status" aria-live="polite">
+  <div class="loading-orb">
+    <div class="orb-ring"></div>
+    <div class="orb-ring"></div>
+    <div class="orb-ring"></div>
+    <div class="orb-center"></div>
+  </div>
+  <div class="loading-title">Generisanje testa</div>
+  <div class="loading-step" id="loadingStep">Inicijalizacija...</div>
+  <div class="loading-progress">
+    <div class="loading-bar" id="loadingBar"></div>
+  </div>
+  <div class="loading-facts">
+    <div class="fact-card" id="factCard">📝 Test sa rješenjima štedi nastavniku vrijeme za pripremu i ispravljanje.</div>
+  </div>
+</div>
+
+<div class="page-wrap">
+  <header>
+    <div class="header-eyebrow">⸻ Generator Testova iz Gradiva ⸻</div>
+    <h1>Testmoj<br><span>Brzi Testovi za Nastavu</span></h1>
+    <p class="header-sub">Učitaj PDF ili zalijepi tekst — dobij gotov test, rješenja i bodovanje u LaTeX-u i PDF-u</p>
+  </header>
+
+  <div class="card">
+    <div class="card-inner">
+
+      <!-- ===== AI PROVIDER + KEY ===== -->
+      <div class="api-section">
+        <div class="section-label">AI provajder i API ključ</div>
+
+        <div class="provider-grid" id="providerGrid" role="radiogroup" aria-label="Izaberi AI provajdera"></div>
+
+        <div class="field-group key-row">
+          <div class="field">
+            <label for="apiKey">API ključ</label>
+            <div class="key-wrap">
+              <input type="password" id="apiKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Zalijepi API ključ...">
+              <button type="button" class="key-toggle" id="keyToggle" aria-label="Prikaži ili sakrij API ključ">Prikaži</button>
+            </div>
+            <div class="api-hint" style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <a id="keyLink" href="#" target="_blank" rel="noopener noreferrer">Nabavi besplatan ključ ↗</a>
+              <span id="keyNote"></span>
+            </div>
+          </div>
+          <div class="field">
+            <div class="label-row">
+              <label for="model">Model <span class="label-soft">(možeš promijeniti)</span></label>
+              <button type="button" class="link-btn" id="refreshModelsBtn" title="Učitaj trenutno dostupne modele od provajdera">↻ Osvježi listu</button>
+            </div>
+            <div class="model-combo" id="modelCombo">
+              <input type="text" id="model" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-controls="modelList" aria-expanded="false" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="npr. gemini-4-hydrogen">
+              <button type="button" class="model-caret" id="modelToggle" tabindex="-1" aria-label="Prikaži listu modela">▾</button>
+              <div class="model-list" id="modelList" role="listbox" aria-label="Dostupni modeli" hidden></div>
+            </div>
+            <div class="api-hint" id="modelHint">Preporučeni modeli za izabranog provajdera.</div>
+          </div>
+        </div>
+
+        <div class="key-meta">
+          <label class="check" for="rememberKey"><input type="checkbox" id="rememberKey" checked> Zapamti ključ u ovom pregledniku</label>
+          <button type="button" class="link-btn" id="clearKeyBtn">Obriši sačuvani ključ</button>
+        </div>
+
+        <div class="test-row">
+          <button type="button" class="btn-mini" id="testKeyBtn">Provjeri ključ</button>
+          <span class="test-result" id="testKeyResult" aria-live="polite"></span>
+        </div>
+
+        <div class="key-state info" id="keyState"></div>
+      </div>
+
+      <!-- ===== SCHOOL + TEACHER ===== -->
+      <div class="section-label">Škola i nastavnik</div>
+      <div class="field-group" style="margin-bottom:22px">
+        <div class="field">
+          <label for="skola">Škola</label>
+          <input type="text" id="skola" value="Elektrotehnička škola Tuzla" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="nastavnik">Nastavnik (ime, titula)</label>
+          <input type="text" id="nastavnik" value="Adnan Sahanić, dipl. ing. el. teh." autocomplete="off">
+        </div>
+      </div>
+
+      <!-- ===== TEST DATA ===== -->
+      <div class="section-label">Podaci o testu</div>
+      <div class="field-group" style="margin-bottom:22px">
+        <div class="field">
+          <label for="predmet">Predmet</label>
+          <input type="text" id="predmet" placeholder="npr. Elektronika, Fizika, Matematika...">
+        </div>
+        <div class="field">
+          <label for="razred">Razred</label>
+          <input type="text" id="razred" placeholder="npr. III-1">
+        </div>
+      </div>
+      <div class="field-group" style="margin-bottom:22px">
+        <div class="field">
+          <label for="tema">Nastavna tema / jedinica</label>
+          <input type="text" id="tema" placeholder="npr. Poluvodičke diode">
+        </div>
+        <div class="field">
+          <label for="vrijeme">Vrijeme rada (minuta)</label>
+          <input type="number" id="vrijeme" value="45" min="10" max="180" step="5">
+        </div>
+      </div>
+      <div class="field-group full" style="margin-bottom:30px">
+        <div class="field">
+          <label for="napomene">Dodatne napomene (opciono)</label>
+          <textarea id="napomene" placeholder="npr. Dozvoljen je kalkulator bez programskog moda; izbjegni pitanja iz poglavlja 5..."></textarea>
+        </div>
+      </div>
+
+      <!-- ===== SOURCE ===== -->
+      <div class="source-section">
+        <div class="section-label">Izvor gradiva (PDF ili tekst)</div>
+        <div class="pdf-upload">
+          <input type="file" id="pdfInput" accept="application/pdf,.pdf" hidden>
+          <label class="drop-zone" id="pdfDrop" for="pdfInput">
+            <span class="drop-icon" aria-hidden="true">📄</span>
+            <span class="drop-main">Prevuci PDF ovdje ili <u>klikni da izabereš fajl</u></span>
+            <span class="drop-sub">Tekst se izvlači lokalno u tvom pregledniku — PDF se ne šalje na server</span>
+          </label>
+          <div class="file-chosen" id="pdfChosen" style="display:none">
+            <span class="file-chosen-name" id="pdfChosenName"></span>
+            <button type="button" class="link-btn" id="pdfClear">Ukloni PDF</button>
+          </div>
+        </div>
+        <div class="field" style="margin-top:16px">
+          <label for="izvorText">Ili zalijepi tekst iz udžbenika / bilješki</label>
+          <textarea id="izvorText" class="source-area" placeholder="Zalijepi ovdje gradivo po kojem se pravi test (tekst iz udžbenika, skripte, bilješki)..."></textarea>
+          <div class="source-meta" id="izvorMeta">0 znakova · za AI se koristi do 20.000 znakova</div>
+        </div>
+      </div>
+
+      <!-- ===== QUESTION TYPES ===== -->
+      <div class="types-section">
+        <div class="section-label">Tipovi pitanja i bodovanje</div>
+        <div class="type-list" id="tipoviList"></div>
+
+        <div class="test-options">
+          <div class="opt-block">
+            <div class="opt-label">Broj strana testa</div>
+            <div class="page-opts" id="pageOpts">
+              <label class="opt-card active" data-page="1">
+                <input type="radio" name="pageMode" value="1" checked>
+                <span class="opt-title">1 strana</span>
+                <span class="opt-desc">Samo prednja strana</span>
+              </label>
+              <label class="opt-card" data-page="2">
+                <input type="radio" name="pageMode" value="2">
+                <span class="opt-title">2 strane</span>
+                <span class="opt-desc">Prednja i zadnja strana</span>
+              </label>
+            </div>
+          </div>
+          <div class="opt-block">
+            <div class="opt-label">Rješenja</div>
+            <label class="sol-check" for="includeSolutions">
+              <input type="checkbox" id="includeSolutions" checked>
+              <span>
+                <strong>Dodaj rješenja i bodovanje</strong>
+                <small>Na posebnoj strani na kraju dokumenta (za nastavnika). Ako nije označeno, PDF sadrži samo test.</small>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="summary-box" id="totalSummary" aria-live="polite"></div>
+      </div>
+
+      <button type="button" class="btn-generate" id="generateBtn">
+        <span class="btn-text" id="btnText">✦ Generiši i Kompajliraj Test</span>
+        <div class="spinner" id="btnSpinner"></div>
+      </button>
+
+      <div class="status-bar" id="statusBar" role="status" aria-live="polite">
+        <div class="status-dot"></div>
+        <span id="statusText"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== RESULT ===== -->
+  <section class="pdf-section" id="testSection" aria-label="Generisani test">
+    <div class="ornament">✦ ✦ ✦</div>
+    <div class="pdf-header">
+      <div>
+        <div class="pdf-title">Generisani Test</div>
+        <div class="result-summary" id="resultSummary"></div>
+      </div>
+      <div class="pdf-actions">
+        <a class="btn-dl btn-dl-outline" id="downloadTex" href="#" download="test.tex" style="display:none">↓ Skini .tex</a>
+        <a class="btn-dl btn-dl-outline" id="openPdfBtn" href="#" target="_blank" rel="noopener" style="display:none">↗ Otvori PDF</a>
+        <button type="button" class="btn-dl btn-dl-outline" id="overleafBtn" style="display:none">⚡ Overleaf</button>
+        <a class="btn-dl btn-dl-green" id="downloadPdfBtn" href="#" download="test.pdf" style="display:none">⬇ Skini PDF</a>
+      </div>
+    </div>
+
+    <div class="result-note" id="resultNote" style="display:none"></div>
+
+    <div class="fallback-box" id="fallbackBox">
+      <h3>PDF trenutno nije mogao biti napravljen</h3>
+      <p id="compileErrorText">Online kompajler nije vratio PDF. Test je i dalje dostupan ispod kao pregled i .tex fajl.</p>
+      <p style="font-size:13px;opacity:.75">Možeš preuzeti .tex (dugme gore) ili ga otvoriti u Overleafu:</p>
+      <button type="button" class="btn-overleaf" id="overleafBtnFallback">⚡ Otvori LaTeX u Overleafu</button>
+    </div>
+
+    <div class="pdf-wrap" id="pdfWrap" style="display:none">
+      <div class="pdf-topbar">
+        <div class="pdf-dot" style="background:#ff5f57"></div>
+        <div class="pdf-dot" style="background:#febc2e"></div>
+        <div class="pdf-dot" style="background:#28c840"></div>
+        <span class="pdf-filename" id="pdfFilename">test.pdf</span>
+      </div>
+      <iframe id="pdfFrame" title="PDF pregled testa"></iframe>
+    </div>
+
+    <div class="prep-preview" id="testPreview"></div>
+  </section>
+</div>
+
+<script src="vendor/pdf.min.js"></script>
+<script src="latex.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
