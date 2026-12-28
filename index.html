@@ -25,7 +25,7 @@
     <div class="orb-ring"></div>
     <div class="orb-center"></div>
   </div>
-  <div class="loading-title">Generisanje testa</div>
+  <div class="loading-title" id="loadingTitle">Generisanje testa</div>
   <div class="loading-step" id="loadingStep">Inicijalizacija...</div>
   <div class="loading-progress">
     <div class="loading-bar" id="loadingBar"></div>
@@ -103,8 +103,26 @@
         </div>
       </div>
 
+      <!-- ===== DOCUMENT MODE ===== -->
+      <div class="doc-mode-section">
+        <div class="section-label">Vrsta dokumenta</div>
+        <div class="doc-mode-opts" id="docModeOpts" role="radiogroup" aria-label="Vrsta dokumenta">
+          <label class="opt-card active" data-mode="test">
+            <input type="radio" name="docMode" value="test" checked>
+            <span class="opt-title">Test za provjeru znanja</span>
+            <span class="opt-desc">Sa rješenjima za nastavnika, opcionalno u više grupa</span>
+          </label>
+          <label class="opt-card" data-mode="banka">
+            <input type="radio" name="docMode" value="banka">
+            <span class="opt-title">Banka pitanja</span>
+            <span class="opt-desc">Priprema za test za učenike — pitanja + rješenja i objašnjenja</span>
+          </label>
+        </div>
+        <div class="bank-mode-note" id="bankModeNote">✓ Banka pitanja generiše pripremu za test za učenike: pitanja su na početku, a tačni odgovori i objašnjenja na kraju. Opcije strana, grupa, vremena i rješenja se ne prikazuju jer priprema nije test i nema ograničenje na 1–2 strane.</div>
+      </div>
+
       <!-- ===== TEST DATA ===== -->
-      <div class="section-label">Podaci o testu</div>
+      <div class="section-label" id="testDataLabel">Podaci o testu</div>
       <div class="field-group" style="margin-bottom:22px">
         <div class="field">
           <label for="predmet">Predmet</label>
@@ -120,7 +138,7 @@
           <label for="tema">Nastavna tema / jedinica</label>
           <input type="text" id="tema" placeholder="npr. Poluvodičke diode">
         </div>
-        <div class="field">
+        <div class="field" id="vrijemeField">
           <label for="vrijeme">Vrijeme rada (minuta)</label>
           <input type="number" id="vrijeme" value="45" min="10" max="180" step="5">
         </div>
@@ -156,10 +174,10 @@
 
       <!-- ===== QUESTION TYPES ===== -->
       <div class="types-section">
-        <div class="section-label">Tipovi pitanja i bodovanje</div>
+        <div class="section-label" id="typesLabel">Tipovi pitanja i bodovanje</div>
         <div class="type-list" id="tipoviList"></div>
 
-        <div class="test-options">
+        <div class="test-options" id="testOptions">
           <div class="opt-block">
             <div class="opt-label">Broj strana testa</div>
             <div class="page-opts" id="pageOpts">
@@ -175,13 +193,34 @@
               </label>
             </div>
           </div>
-          <div class="opt-block">
+          <div class="opt-block" id="groupsBlock">
+            <div class="opt-label">Grupe</div>
+            <div class="group-opts" id="groupOpts">
+              <label class="opt-card active" data-groups="1">
+                <input type="radio" name="groupMode" value="1" checked>
+                <span class="opt-title">Bez grupa</span>
+                <span class="opt-desc">Jedan test za sve</span>
+              </label>
+              <label class="opt-card" data-groups="2">
+                <input type="radio" name="groupMode" value="2">
+                <span class="opt-title">2 grupe</span>
+                <span class="opt-desc">A, B — različita pitanja</span>
+              </label>
+              <label class="opt-card" data-groups="3">
+                <input type="radio" name="groupMode" value="3">
+                <span class="opt-title">3 grupe</span>
+                <span class="opt-desc">A, B, C — različita pitanja</span>
+              </label>
+            </div>
+            <div class="opt-hint">Svaka grupa se generiše sa svojim pitanjima; testovi i rješenja idu jedni ispod drugih.</div>
+          </div>
+          <div class="opt-block sol-block">
             <div class="opt-label">Rješenja</div>
             <label class="sol-check" for="includeSolutions">
               <input type="checkbox" id="includeSolutions" checked>
               <span>
                 <strong>Dodaj rješenja i bodovanje</strong>
-                <small>Na posebnoj strani na kraju dokumenta (za nastavnika). Ako nije označeno, PDF sadrži samo test.</small>
+                <small>Na posebnoj strani na kraju dokumenta (za nastavnika), za svaku grupu posebno. Ako nije označeno, PDF sadrži samo testove.</small>
               </span>
             </label>
           </div>
@@ -207,7 +246,7 @@
     <div class="ornament">✦ ✦ ✦</div>
     <div class="pdf-header">
       <div>
-        <div class="pdf-title">Generisani Test</div>
+        <div class="pdf-title" id="resultTitle">Generisani Test</div>
         <div class="result-summary" id="resultSummary"></div>
       </div>
       <div class="pdf-actions">

@@ -2,16 +2,17 @@
 
 **Živo:** [testmoj-app.vercel.app](https://testmoj-app.vercel.app)
 
-Web aplikacija u kojoj nastavnik učita **PDF sa gradivom** (ili zalijepi tekst), izabere **tipove pitanja i broj pitanja**, izabere **besplatni AI provajder**, zalijepi **svoj besplatan API ključ** i dobije gotov školski test:
+Web aplikacija u kojoj nastavnik učita **PDF sa gradivom** (ili zalijepi tekst), izabere **vrstu dokumenta**, **tipove pitanja i broj pitanja**, izabere **besplatni AI provajder**, zalijepi **svoj besplatan API ključ** i dobije gotov školski dokument:
 
-- test u čistom **LaTeX-u** (`.tex` za preuzimanje),
-- **PDF** koji se automatski kompajlira (A4, zaglavlje sa školom i predmetom, tabela za ime/datum/bodove, uputa, pitanja i rješenja),
-- **tačno 1 stranu** (samo prednja strana) ili **tačno 2 strane** (prednja i zadnja strana) — aplikacija sama zbija raspored u nekoliko nivoa dok test ne stane u zadati broj strana i upozori ako mu ni najveće zbijanje ne pomogne,
-- **opciona rješenja i bodovanje** na posebnoj strani na kraju dokumenta (za nastavnika): tačni odgovori, objašnjenja, postupak za računske zadatke i tabela bodovanja po zadacima,
+- **Test za provjeru znanja** — u čistom **LaTeX-u** (`.tex` za preuzimanje) i **PDF-u** koji se automatski kompajlira (A4, zaglavlje sa školom i predmetom, tabela za ime/datum/bodove, uputa, pitanja i rješenja),
+  - **tačno 1 stranu** (samo prednja strana) ili **tačno 2 strane** (prednja i zadnja strana) — aplikacija sama zbija raspored u nekoliko nivoa dok test ne stane u zadati broj strana i upozori ako mu ni najveće zbijanje ne pomogne,
+  - **grupe (A, B ili A, B, C)**: svaka grupa dobije svoja drugačija pitanja istog broja i bodovanja; testovi za sve grupe idu jedan ispod drugog (svaki na novoj strani), a zatim rješenja i bodovanje za svaku grupu posebno,
+  - **opciona rješenja i bodovanje** na posebnoj strani na kraju dokumenta (za nastavnika): tačni odgovori, objašnjenja, postupak za računske zadatke i tabela bodovanja po zadacima,
+- **Banka pitanja** — priprema za test za učenike: pitanja su na početku, a tačni odgovori i objašnjenja na kraju dokumenta; bez bodovanja, tabele bodova, vremena rada, polja za ime i ograničenja na 1–2 strane (fajl `priprema_...`),
 - **HTML pregled** odmah na stranici,
 - dugme **Overleaf** za otvaranje LaTeX-a u Overleafu.
 
-Aplikacija je rađena po uzoru na [priprema.vercel.app](https://priprema.vercel.app) (isti tok za API ključeve i provajdere), prilagođena za generisanje testova.
+Aplikacija je rađena po uzoru na [priprema.vercel.app](https://priprema.vercel.app) (isti tok za API ključeve i provajdere), prilagođena za generisanje testova, grupa testova i priprema za test.
 
 ## Tipovi pitanja
 
@@ -25,6 +26,11 @@ Aplikacija je rađena po uzoru na [priprema.vercel.app](https://priprema.vercel.
 | **Računski zadaci** | Zadatak sa postupkom i konačnim odgovorom | 0 pitanja × 5 bodova |
 
 Za svaki tip moguće je označiti/odznačiti tip, promijeniti broj pitanja i broj bodova po pitanju. Ukupan broj pitanja i bodova se računa uživo.
+
+## Vrsta dokumenta: test, grupe i banka pitanja
+
+- **Test za provjeru znanja** — običan test za sve učenike ili **2 grupe (A, B)** / **3 grupe (A, B, C)**. Kod grupa aplikacija pravi poseban AI upit za svaku grupu, traži drugačija pitanja istog broja i bodovanja, a prethodna pitanja šalje kao spisak da se ne ponavljaju. U dokumentu su testovi poredani jedan ispod drugog (svaki počinje na novoj strani i ima oznaku `GRUPA A/B/C` u zaglavlju i podnožju), a zatim slijede `RJEŠENJA I BODOVANJE` za svaku grupu. Broj strana se provjerava za svaku grupu posebno i upozorava ako neka grupa prelazi zadati broj strana.
+- **Banka pitanja** — priprema za test za učenike. Kada je izabrana, sakrivaju se opcije strana, grupa, vremena rada, rješenja i bodova po pitanju. Dokument sadrži pitanja i na kraju `RJEŠENJA I OBJAŠNJENJA` (tačni odgovori, postupak i objašnjenje za svako pitanje) bez bodovanja i bez tabele bodova, bez polja za ime/datum i bez ograničenja na 1–2 strane.
 
 ## Podržani besplatni provajderi
 
@@ -44,15 +50,16 @@ Za svaki tip moguće je označiti/odznačiti tip, promijeniti broj pitanja i bro
 2. Izaberi provajdera (Gemini, Groq, OpenRouter, Mistral ili Cerebras).
 3. Nabavi besplatan API ključ preko linka iznad polja i zalijepi ga u polje **API ključ**.
 4. Klikni **Provjeri ključ** da potvrdiš da ključ i model rade (opciono, ali preporučeno).
-5. Popuni podatke o testu: škola, nastavnik, predmet, razred, tema, vrijeme rada i napomene.
-6. Učitaj **PDF** (prevuci ga u zonu za upload ili klikni) ili **zalijepi tekst** gradiva u polje ispod. PDF se čita lokalno u pregledniku (pdf.js), a tekst se šalje AI modelu do **20.000 znakova**.
-7. Označi **tipove pitanja**, upiši **broj pitanja** i **bodove po pitanju** za svaki tip, izaberi **1 stranu** ili **2 strane** i po želji uključi/isključi **rješenja i bodovanje**.
-8. Klikni **✦ Generiši i Kompajliraj Test** — sačeka se nekoliko desetina sekundi.
-9. Preuzmi **PDF** i/ili **`.tex`**, otvori u Overleafu ili pregledaj test na stranici.
+5. Izaberi **vrstu dokumenta**: **Test za provjeru znanja** (po želji sa 2 ili 3 grupe) ili **Banka pitanja**.
+6. Popuni podatke o testu (ili pripremi): škola, nastavnik, predmet, razred, tema, vrijeme rada (ne za pripremu) i napomene.
+7. Učitaj **PDF** (prevuci ga u zonu za upload ili klikni) ili **zalijepi tekst** gradiva u polje ispod. PDF se čita lokalno u pregledniku (pdf.js), a tekst se šalje AI modelu do **20.000 znakova**.
+8. Označi **tipove pitanja**, upiši **broj pitanja** i (za test) **bodove po pitanju** za svaki tip, izaberi **1 stranu** ili **2 strane**, po želji grupe i uključi/isključi **rješenja i bodovanje**. Kod banke pitanja rješenja i objašnjenja su uvijek na kraju.
+9. Klikni **✦ Generiši i Kompajliraj Test** (ili **Pripremu**) — sačeka se nekoliko desetina sekundi; kod grupa se generiše redom za svaku grupu.
+10. Preuzmi **PDF** i/ili **`.tex`**, otvori u Overleafu ili pregledaj dokument na stranici.
 
 Ako AI ne vrati sva tražena pitanja, aplikacija automatski ponavlja upit još jednom sa spiskom onoga što nedostaje, a ako ni drugi pokušaj nije potpun, uzima najbolji od dva odgovora i prikazuje napomenu. Ako model vrati višak pitanja ili pogrešan broj, višak se odbacuje tako da test uvijek ima tačno traženi broj pitanja po tipovima (koliko ih je AI uspio napraviti).
 
-Raspored se automatski prilagođava (4 nivoa: 11pt → 10pt → 10pt zbijenije → 9pt) dok test ne stane u zadati broj strana. Ako ni najzbijeniji raspored ne stane, PDF se i dalje prikazuje uz jasno upozorenje koliko strana test zauzima.
+Raspored se automatski prilagođava (4 nivoa: 11pt → 10pt → 10pt zbijenije → 9pt) dok test ne stane u zadati broj strana. Kod grupa se provjerava da svaki test stane u zadati broj strana. Ako ni najzbijeniji raspored ne stane, PDF se i dalje prikazuje uz jasno upozorenje koliko strana test (ili koja grupa) zauzima. Banka pitanja nema ograničenje broja strana.
 
 ## Privatnost i sigurnost ključa
 
@@ -105,7 +112,7 @@ testmoj/
 ├── index.html          # stranica aplikacije (forma, provajderi, izvor, tipovi pitanja, rezultat)
 ├── styles.css          # dizajn: tamna pozadina, papirna kartica, zlatno-plava paleta
 ├── app.js              # logika: provajderi, ključevi, PDF izvor, AI upiti, normalizacija, kompajliranje, pregled
-├── latex.js            # Unicode → LaTeX, sigurnosni filter formula, HTML prikaz formula, sastavljanje .tex testa
+├── latex.js            # Unicode → LaTeX, sigurnosni filter formula, HTML prikaz formula, sastavljanje .tex testa/grupa/pripreme
 ├── vendor/
 │   ├── pdf.min.js      # pdf.js 3.11.174 (UMD) — čitanje PDF-a u pregledniku
 │   └── pdf.worker.min.js
@@ -120,9 +127,9 @@ testmoj/
 
 1. Aplikacija pošalje `/api/generate` zahtjev sa izabranim provajderom, modelom i tvojim ključem (ili se koristi serverski ključ ako tvoj nije unesen).
 2. Serverless funkcija poziva odgovarajući API (Gemini, Groq, OpenRouter, Mistral ili Cerebras) — isti proxy kao u projektu Priprema, sa prevodom grešaka na bosanski i automatskim prilagođavanjem limita tokena.
-3. Model vraća strogi JSON (`{naslov, upute, pitanja:[...]}`). Aplikacija JSON popravi (LaTeX backslashovi u JSON stringovima), normalizuje pitanja svih šest tipova, provjeri broj pitanja po tipovima i po potrebi ponovi upit. Iz JSON-a se **sama** gradi LaTeX (bez sirovog LaTeX koda iz AI odgovora); formule su dozvoljene samo kao sigurnosno filtrirani inline `$...$` izrazi koji se prikazuju i u HTML pregledu (bez vanjskih biblioteka) i u PDF-u.
-4. PDF se kompajlira preko `latex.ytotech.com` (`pdflatex`, pa `xelatex`/`lualatex` kao rezerva), a ako to ne uspije, preko `texlive.net`. Broj strana se provjeri pdf.js-om: ako test prelazi zadati broj strana (npr. 1 strana + rješenja → 3 strane), raspored se automatski zbija i ponovo kompajlira.
-5. Ako kompajliranje i tada ne uspije, test ostaje dostupan kao HTML pregled i `.tex` fajl, uz dugme za Overleaf.
+3. Model vraća strogi JSON (`{naslov, upute, pitanja:[...]}`). Aplikacija JSON popravi (LaTeX backslashovi u JSON stringovima), normalizuje pitanja svih šest tipova, provjeri broj pitanja po tipovima i po potrebi ponovi upit. Kod grupa se ovaj korak ponavlja za svaku grupu (A, B, C) uz spisak već iskorištenih pitanja; kod banke pitanja sistemski i korisnički upit traže i objašnjenje za svako pitanje. Iz JSON-a se **sama** gradi LaTeX (bez sirovog LaTeX koda iz AI odgovora); formule su dozvoljene samo kao sigurnosno filtrirani inline `$...$` izrazi koji se prikazuju i u HTML pregledu (bez vanjskih biblioteka) i u PDF-u.
+4. PDF se kompajlira preko `latex.ytotech.com` (`pdflatex`, pa `xelatex`/`lualatex` kao rezerva), a ako to ne uspije, preko `texlive.net`. Broj strana se provjeri pdf.js-om: ako test prelazi zadati broj strana (npr. 1 strana + rješenja → 3 strane), raspored se automatski zbija i ponovo kompajlira. Kod grupa se u PDF-u prepoznaju početak i broj strana svakog testa i rješenja prema oznakama `GRUPA A/B/C` i naslovima rješenja; kod banke pitanja početak rješenja se prepoznaje po naslovu `RJEŠENJA I OBJAŠNJENJA`.
+5. Ako kompajliranje i tada ne uspije, dokument ostaje dostupan kao HTML pregled i `.tex` fajl, uz dugme za Overleaf.
 
 ### API ruta
 
@@ -154,7 +161,7 @@ Za osvježavanje liste modela: `{ "action": "listModels", "provider": "groq", "a
 - Besplatni planovi imaju stroge limite (broj zahtjeva po minuti/danu). Ako dobiješ poruku o limitu ili kvoti, sačekaj malo ili pređi na drugi provajder/model.
 - Odgovor provajdera se čita kao stream: ako provajder ućuti 60 s ili generisanje pređe 3 minute, zahtjev se prekida uz jasnu poruku, a brzi zastoj (npr. veza bez odgovora) automatski se ponovi još jednom. Ako i tada ne uspije, probaj drugi model ili smanji broj pitanja.
 - Ako je PDF skeniran (nema tekstualni sloj), čitanje neće dati tekst — tada zalijepi tekst ručno u polje.
-- Za jednostrani test preporučuje se do ~16 pitanja, za dvostrani do ~28 pitanja; previše pitanja se ne može fizički smjestiti ni uz najzbijeniji raspored.
+- Za jednostrani test preporučuje se do ~16 pitanja, za dvostrani do ~28 pitanja; previše pitanja se ne može fizički smjestiti ni uz najzbijeniji raspored. Kod grupa to važi po grupi, a banka pitanja nema ograničenje strana.
 - Ako model vrati prekinut odgovor ili nevalidan JSON, pokušaj ponovo ili izaberi drugi model (npr. `gemini-3.5-flash-lite` ili `openai/gpt-oss-120b`).
 - Generisani sadržaj uvijek pregledaj prije upotrebe u nastavi; AI može pogriješiti u stručnim detaljima.
 - Podrazumijevane vrijednosti (škola, nastavnik) možeš promijeniti u `index.html` ili ih jednostavno prepiši u formi.

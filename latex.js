@@ -856,6 +856,11 @@ function makeTestFilename(predmet, razred) {
   return clean || 'test';
 }
 
+function makePripremaFilename(predmet, razred) {
+  const base = makeTestFilename(predmet, razred);
+  return base === 'test' ? 'priprema' : base.replace(/^test_/, 'priprema_');
+}
+
 /* Nivoi zbijenosti rasporeda: koriste se za automatsko uklapanje testa u
    zadati broj strana (1 = samo prednja, 2 = prednja i zadnja). */
 const TEST_LEVELS = [
@@ -1040,10 +1045,11 @@ function texItem(q, L) {
   }
 }
 
-function texSection(block, roman, L, items, continuation) {
+function texSection(block, roman, L, items, continuation, opts) {
+  const showPoints = !opts || opts.showPoints !== false;
   const first = items[0].broj;
   const title = continuation ? block.def.naziv + ' (nastavak)' : block.def.naziv;
-  const ptsLabel = continuation
+  const ptsLabel = (continuation || !showPoints)
     ? ''
     : String.raw`\hfill{\small\color{testblue} (${block.pointsTotal} ${pointsWord(block.pointsTotal)})}`;
   const instr = continuation
@@ -1085,13 +1091,16 @@ function testPreamble(L, form) {
 \fancyhf{}
 \fancyhead[L]{\footnotesize ${headL}}
 \fancyhead[R]{\footnotesize ${headR}}
+\newcommand{\testgroup}{}
 \fancyfoot[C]{\footnotesize Strana \thepage}
+\fancyfoot[R]{\footnotesize\testgroup}
 \renewcommand{\headrulewidth}{0.4pt}
 \renewcommand{\headrule}{\hbox to\headwidth{\color{testblue}\leaders\hrule height \headrulewidth\hfill}}
 \begin{document}`;
 }
 
-function testHeaderLatex(test, form, L) {
+function testHeaderLatex(test, form, L, opts) {
+  opts = opts || {};
   const title = texText(test.naslov || ('Test iz predmeta ' + form.predmet));
   const meta = [];
   if (form.predmet) meta.push(texText(form.predmet));
@@ -1103,6 +1112,9 @@ function testHeaderLatex(test, form, L) {
 
   const parts = [];
   parts.push(String.raw`\begin{center}`);
+  if (opts.groupLabel) {
+    parts.push(String.raw`{\large\bfseries\color{testblue} GRUPA ${texText(opts.groupLabel)}}\\[3pt]`);
+  }
   parts.push(String.raw`{\Large\bfseries\color{testblue} ${title}}\\[3pt]`);
   parts.push(String.raw`{\footnotesize ${metaLine}\\[1pt] Školska godina ${getSchoolYear()}.}`);
   parts.push(String.raw`\end{center}`);
@@ -1118,9 +1130,38 @@ function testHeaderLatex(test, form, L) {
   return parts.join('\n');
 }
 
-function texSolutionItem(q) {
-  const pts = String.raw`\hfill{\small\textit{\mbox{(${q.bodovi} ${pointsWord(q.bodovi)})}}}`;
-  const expl = q.objasnjenje ? String.raw`\\{\footnotesize\textit{${texText(q.objasnjenje)}}}` : '';
+function bankaHeaderLatex(test, form, L) {
+  const fallbackTitle = [form.predmet, form.tema].filter(Boolean).join(' — ') || 'Priprema za test';
+  const title = texText(test.naslov || fallbackTitle);
+  const meta = [];
+  if (form.predmet) meta.push(texText(form.predmet));
+  if (form.razred) meta.push('Razred: ' + texText(form.razred));
+  meta.push('Broj pitanja: ' + ((test.pitanja || []).length));
+  const metaLine = meta.join(' \\quad\\textbullet\\quad ');
+  const upute = [test.upute, form.napomene].filter(Boolean).map(texText).filter(Boolean).join(' ');
+
+  const parts = [];
+  parts.push(String.raw`\begin{center}`);
+  parts.push(String.raw`{\small\bfseries\color{testblue} PRIPREMA ZA TEST}\\[2pt]`);
+  parts.push(String.raw`{\Large\bfseries\color{testblue} ${title}}\\[3pt]`);
+  parts.push(String.raw`{\footnotesize ${metaLine}\\[1pt] Školska godina ${getSchoolYear()}.}`);
+  parts.push(String.raw`\end{center}`);
+  const uputeLine = upute
+    ? String.raw`\small\textbf{\color{testblue} Uputa:} ${upute}\par\vspace{3pt}`
+    : '';
+  parts.push(String.raw`\vspace{${L.headGap}}
+\noindent\fcolorbox{testblue!35}{testblue!4}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{${uputeLine}{\footnotesize\itshape Tačni odgovori i objašnjenja nalaze se na kraju dokumenta.}\par}}`);
+  return parts.join('\n');
+}
+
+function texSolutionItem(q, opts) {
+  const prep = !!(opts && opts.prep);
+  const pts = prep ? '' : String.raw`\hfill{\small\textit{\mbox{(${q.bodovi} ${pointsWord(q.bodovi)})}}}`;
+  const expl = q.objasnjenje
+    ? (prep
+      ? String.raw`\\{\footnotesize\textbf{Objašnjenje:} \textit{${texText(q.objasnjenje)}}}`
+      : String.raw`\\{\footnotesize\textit{${texText(q.objasnjenje)}}}`)
+    : '';
   switch (q.tip) {
     case 'zaokruzi': {
       const opt = Array.isArray(q.opcije) && q.opcije[q.tacan] != null ? q.opcije[q.tacan] : '';
@@ -1147,32 +1188,45 @@ function texSolutionItem(q) {
   }
 }
 
-function testSolutionsLatex(test, form, blocks, L) {
-  const title = texText(test.naslov || ('Test iz predmeta ' + form.predmet));
+function testSolutionsLatex(test, form, blocks, L, opts) {
+  opts = opts || {};
+  const prep = opts.mode === 'banka';
+  const groupLabel = opts.groupLabel || '';
+  const fallbackTitle = prep
+    ? ([form.predmet, form.tema].filter(Boolean).join(' — ') || 'Priprema za test')
+    : ('Test iz predmeta ' + form.predmet);
+  const title = texText(test.naslov || fallbackTitle);
   const sub = [title, form.predmet ? texText(form.predmet) : '', form.razred ? texText(form.razred) : '']
     .filter(Boolean)
     .join(' \\quad\\textbullet\\quad ');
   const all = [];
   blocks.forEach((b) => b.items.forEach((q) => all.push(q)));
-  const solItems = all.map((q) => texSolutionItem(q)).join('\n');
-  const rows = blocks.map((b) => {
-    const per = new Set(b.items.map((q) => Number(q.bodovi) || 0));
-    const perText = per.size === 1 ? String(b.items[0].bodovi) : 'različit';
-    return String.raw`${texText(b.def.naziv)} & ${b.items.length} & ${perText} & ${b.pointsTotal} \\`;
-  }).join('\n');
+  const solItems = all.map((q) => texSolutionItem(q, { prep })).join('\n');
+  const heading = prep
+    ? 'RJEŠENJA I OBJAŠNJENJA'
+    : ('RJEŠENJA I BODOVANJE' + (groupLabel ? ' --- GRUPA ' + texText(groupLabel) : ''));
 
-  return [
-    String.raw`\noindent{\Large\bfseries\color{testblue} RJEŠENJA I BODOVANJE}\par`,
+  const body = [
+    String.raw`\noindent{\Large\bfseries\color{testblue} ${heading}}\par`,
     String.raw`\vspace{2pt}{\small\color{testgray} ${sub}}\par`,
     String.raw`\vspace{1pt}\noindent{\color{testblue!45}\rule{\linewidth}{0.6pt}}\par`,
     String.raw`\vspace{${L.secGap}}`,
     String.raw`\begin{enumerate}[label=\textbf{\arabic*.}, leftmargin=2.2em, labelwidth=1.9em, labelsep=0.3em, align=left, start=1, itemsep=${L.itemsep}, topsep=${L.topsep}, parsep=0pt, partopsep=0pt]`,
     solItems,
-    String.raw`\end{enumerate}`,
-    String.raw`\vspace{${L.secGap}}`,
-    String.raw`\noindent\begin{minipage}{\linewidth}`,
-    String.raw`{\normalsize\bfseries\color{testblue} BODOVANJE}\par`,
-    String.raw`\vspace{2pt}
+    String.raw`\end{enumerate}`
+  ];
+
+  if (!prep) {
+    const rows = blocks.map((b) => {
+      const per = new Set(b.items.map((q) => Number(q.bodovi) || 0));
+      const perText = per.size === 1 ? String(b.items[0].bodovi) : 'različit';
+      return String.raw`${texText(b.def.naziv)} & ${b.items.length} & ${perText} & ${b.pointsTotal} \\`;
+    }).join('\n');
+    body.push(
+      String.raw`\vspace{${L.secGap}}`,
+      String.raw`\noindent\begin{minipage}{\linewidth}`,
+      String.raw`{\normalsize\bfseries\color{testblue} BODOVANJE}\par`,
+      String.raw`\vspace{2pt}
 {\small\renewcommand{\arraystretch}{1.2}
 \noindent\begin{tabularx}{\linewidth}{@{}X c c c@{}}
 \rowcolor{testblue!10}\textbf{Zadatak} & \textbf{Broj pitanja} & \textbf{Bodova po pitanju} & \textbf{Ukupno} \\[2pt]
@@ -1180,49 +1234,105 @@ ${rows}
 \hline
 \textbf{UKUPNO} & ${all.length} & & \textbf{${test.totalBodovi}} \\
 \end{tabularx}}`,
-    String.raw`\end{minipage}`
-  ].join('\n');
+      String.raw`\end{minipage}`
+    );
+  }
+  return body.join('\n');
 }
 
-/* Gradi kompletan .tex dokument.
+/* Gradi kompletan .tex dokument za jedan ili više testova (grupe). */
+function buildTestsLatex(tests, form, opts) {
+  opts = opts || {};
+  const level = Math.max(0, Math.min(TEST_LEVELS.length - 1, Number(opts.level) || 0));
+  const L = TEST_LEVELS[level];
+  const includeSolutions = !!opts.includeSolutions;
+  const groupLabels = Array.isArray(opts.groupLabels) ? opts.groupLabels : [];
+  const splitAtItems = Array.isArray(opts.splitAtItems) ? opts.splitAtItems : null;
+  const singleSplitAt = Number(opts.splitAtItem) > 0 ? Number(opts.splitAtItem) : null;
+
+  const chunks = [];
+  chunks.push(testPreamble(L, form));
+
+  tests.forEach((test, gi) => {
+    const label = groupLabels[gi] || '';
+    const blocks = groupTestBlocks(test);
+    const splitAt = splitAtItems
+      ? (Number(splitAtItems[gi]) > 0 ? Number(splitAtItems[gi]) : null)
+      : singleSplitAt;
+    if (gi > 0) chunks.push(String.raw`\newpage`);
+    if (label) chunks.push(String.raw`\renewcommand{\testgroup}{GRUPA ${texText(label)}}`);
+    chunks.push(testHeaderLatex(test, form, L, { groupLabel: label }));
+
+    const page1 = [];
+    const page2 = [];
+    let seen = 0;
+    blocks.forEach((b, bi) => {
+      const roman = rimski(bi + 1);
+      const p1items = [];
+      const p2items = [];
+      b.items.forEach((q) => {
+        if (splitAt != null && seen >= splitAt) p2items.push(q);
+        else p1items.push(q);
+        seen += 1;
+      });
+      if (p1items.length) page1.push(texSection(b, roman, L, p1items, false, { showPoints: true }));
+      if (p2items.length) page2.push(texSection(b, roman, L, p2items, p1items.length > 0, { showPoints: true }));
+    });
+    chunks.push(page1.join('\n'));
+    if (page2.length) {
+      chunks.push(String.raw`\newpage`);
+      chunks.push(page2.join('\n'));
+    }
+  });
+
+  if (includeSolutions) {
+    tests.forEach((test, gi) => {
+      const label = groupLabels[gi] || '';
+      const blocks = groupTestBlocks(test);
+      chunks.push(String.raw`\newpage`);
+      if (label) chunks.push(String.raw`\renewcommand{\testgroup}{GRUPA ${texText(label)}}`);
+      chunks.push(testSolutionsLatex(test, form, blocks, L, { mode: 'test', groupLabel: label }));
+    });
+  }
+
+  chunks.push(String.raw`\end{document}`);
+  return chunks.join('\n') + '\n';
+}
+
+/* Gradi kompletan .tex dokument za jedan test.
    opts = { level: 0..3, splitAtItem: broj pitanja na prvoj strani (za dvostrani test),
             includeSolutions: boolean } */
 function buildTestLatex(test, form, opts) {
+  return buildTestsLatex([test], form, Object.assign({}, opts || {}, { groupLabels: [] }));
+}
+
+/* Gradi kompletan .tex dokument za više grupa (A, B, C) — testovi idu jedan
+   ispod drugog, a zatim rješenja i bodovanje za svaku grupu posebno.
+   opts = { level, splitAtItems: [..], includeSolutions, groupLabels } */
+function buildGroupsLatex(tests, form, opts) {
+  const list = Array.isArray(tests) ? tests : [tests];
+  const labels = list.length > 1
+    ? list.map((_, i) => (opts && Array.isArray(opts.groupLabels) && opts.groupLabels[i]) ||
+        (['A', 'B', 'C'][i] || String.fromCharCode(65 + i)))
+    : [];
+  return buildTestsLatex(list, form, Object.assign({}, opts || {}, { groupLabels: labels }));
+}
+
+/* Gradi kompletan .tex dokument za banku pitanja — pripremu za test za učenike:
+   pitanja na početku, rješenja i objašnjenja na kraju, bez bodovanja. */
+function buildBankaLatex(test, form, opts) {
   opts = opts || {};
   const level = Math.max(0, Math.min(TEST_LEVELS.length - 1, Number(opts.level) || 0));
   const L = TEST_LEVELS[level];
   const blocks = groupTestBlocks(test);
-  const splitAt = Number(opts.splitAtItem) > 0 ? Number(opts.splitAtItem) : null;
-  const includeSolutions = !!opts.includeSolutions;
-
-  const page1 = [];
-  const page2 = [];
-  let seen = 0;
-  blocks.forEach((b, bi) => {
-    const roman = rimski(bi + 1);
-    const p1items = [];
-    const p2items = [];
-    b.items.forEach((q) => {
-      if (splitAt != null && seen >= splitAt) p2items.push(q);
-      else p1items.push(q);
-      seen += 1;
-    });
-    if (p1items.length) page1.push(texSection(b, roman, L, p1items, false));
-    if (p2items.length) page2.push(texSection(b, roman, L, p2items, p1items.length > 0));
-  });
-
   const chunks = [];
   chunks.push(testPreamble(L, form));
-  chunks.push(testHeaderLatex(test, form, L));
-  chunks.push(page1.join('\n'));
-  if (page2.length) {
-    chunks.push(String.raw`\newpage`);
-    chunks.push(page2.join('\n'));
-  }
-  if (includeSolutions) {
-    chunks.push(String.raw`\newpage`);
-    chunks.push(testSolutionsLatex(test, form, blocks, L));
-  }
+  chunks.push(bankaHeaderLatex(test, form, L));
+  blocks.forEach((b, bi) => {
+    chunks.push(texSection(b, rimski(bi + 1), L, b.items, false, { showPoints: false }));
+  });
+  chunks.push(String.raw`\newpage`);
+  chunks.push(testSolutionsLatex(test, form, blocks, L, { mode: 'banka' }));
   chunks.push(String.raw`\end{document}`);
   return chunks.join('\n') + '\n';
 }

@@ -84,6 +84,7 @@ let modelActiveIdx = -1;
 let generatedLatex = '';
 let generatedMeta = { filename: 'test', predmet: '', razred: '', tema: '' };
 let generatedTest = null;
+let generatedTests = null;
 let generatedForm = null;
 let texObjectUrl = null;
 let pdfObjectUrl = null;
@@ -168,7 +169,7 @@ function setLoading(on) {
   const btn = $('generateBtn');
   btn.disabled = on;
   $('btnSpinner').style.display = on ? 'block' : 'none';
-  $('btnText').textContent = on ? 'Generisanje...' : '✦ Generiši i Kompajliraj Test';
+  $('btnText').textContent = on ? 'Generisanje...' : generateBtnLabel(currentDocMode());
 }
 
 function showStatus(type, msg) {
@@ -521,7 +522,7 @@ function renderTypeRows() {
       '<div class="type-nums">' +
         '<div class="num-field"><label for="count_' + tip + '">Broj pitanja</label>' +
         '<input type="number" id="count_' + tip + '" class="num-input tip-count" min="0" max="20" inputmode="numeric" value="' + def.defaultCount + '"' + (checked ? '' : ' disabled') + '></div>' +
-        '<div class="num-field"><label for="points_' + tip + '">Bodova / pitanje</label>' +
+        '<div class="num-field points-field"><label for="points_' + tip + '">Bodova / pitanje</label>' +
         '<input type="number" id="points_' + tip + '" class="num-input tip-points" min="1" max="20" inputmode="numeric" value="' + def.defaultPoints + '"' + (checked ? '' : ' disabled') + '></div>' +
       '</div>';
     box.appendChild(row);
@@ -547,6 +548,25 @@ function clampInt(v, min, max, fallback) {
   return Math.max(min, Math.min(max, n));
 }
 
+function currentDocMode() {
+  const el = document.querySelector('input[name="docMode"]:checked');
+  return el && el.value === 'banka' ? 'banka' : 'test';
+}
+
+function currentGroupMode() {
+  const el = document.querySelector('input[name="groupMode"]:checked');
+  const n = parseInt(el && el.value, 10);
+  return n === 2 || n === 3 ? n : 1;
+}
+
+function groupLabelsFor(count) {
+  return ['A', 'B', 'C'].slice(0, Math.max(0, Math.min(3, Number(count) || 1)));
+}
+
+function generateBtnLabel(mode) {
+  return mode === 'banka' ? '✦ Generiši i Kompajliraj Pripremu' : '✦ Generiši i Kompajliraj Test';
+}
+
 function readForm() {
   const counts = {};
   const points = {};
@@ -557,6 +577,8 @@ function readForm() {
     points[tip] = clampInt(val('points_' + tip), 1, 20, 1);
   });
   const pageEl = document.querySelector('input[name="pageMode"]:checked');
+  const mode = currentDocMode();
+  const groupMode = mode === 'banka' ? 1 : currentGroupMode();
   return {
     skola: val('skola'),
     nastavnik: val('nastavnik'),
@@ -567,8 +589,10 @@ function readForm() {
     napomene: val('napomene'),
     counts,
     points,
-    pageMode: pageEl && pageEl.value === '2' ? 2 : 1,
-    includeSolutions: !!$('includeSolutions').checked
+    pageMode: mode === 'banka' ? 1 : (pageEl && pageEl.value === '2' ? 2 : 1),
+    includeSolutions: mode === 'banka' ? true : !!($('includeSolutions') && $('includeSolutions').checked),
+    docMode: mode,
+    groupMode
   };
 }
 
@@ -584,6 +608,9 @@ function updateSummary() {
   const box = $('totalSummary');
   if (!box) return;
   const form = readForm();
+  const mode = form.docMode;
+  const groupCount = mode === 'test' ? form.groupMode : 1;
+  const labels = groupLabelsFor(groupCount);
   const totalQ = totalQuestionCount(form.counts);
   const totalP = totalPoints(form);
 
@@ -606,20 +633,30 @@ function updateSummary() {
   });
 
   let cls = 'summary-box';
-  let html = '<div class="summary-main"><strong>Ukupno: ' + totalQ + ' ' + pitanjaWord(totalQ) + ' · ' + totalP + ' ' + pointsWord(totalP) + '</strong></div>';
-  html += '<div class="summary-sub">Raspored: ' + pageLabel + ' · rješenja ' + (form.includeSolutions ? 'uključena' : 'isključena') + '</div>';
+  let html = '';
+  if (mode === 'banka') {
+    html += '<div class="summary-main"><strong>Priprema za test: ' + totalQ + ' ' + pitanjaWord(totalQ) + '</strong></div>';
+    html += '<div class="summary-sub">Rješenja i objašnjenja na kraju dokumenta · bez bodovanja i bez ograničenja strana</div>';
+  } else if (groupCount > 1) {
+    html += '<div class="summary-main"><strong>' + groupCount + ' grupe (' + labels.join(', ') + '): ' + totalQ + ' ' + pitanjaWord(totalQ) + ' i ' + totalP + ' ' + pointsWord(totalP) + ' po grupi</strong></div>';
+    html += '<div class="summary-sub">Raspored: ' + pageLabel + ' po grupi · ukupno ' + (totalQ * groupCount) + ' pitanja u dokumentu · rješenja ' + (form.includeSolutions ? 'uključena za svaku grupu' : 'isključena') + '</div>';
+  } else {
+    html += '<div class="summary-main"><strong>Ukupno: ' + totalQ + ' ' + pitanjaWord(totalQ) + ' · ' + totalP + ' ' + pointsWord(totalP) + '</strong></div>';
+    html += '<div class="summary-sub">Raspored: ' + pageLabel + ' · rješenja ' + (form.includeSolutions ? 'uključena' : 'isključena') + '</div>';
+  }
   html += '<div class="summary-chips">' + active.map((t) => '<span>' + escapeHtml(t) + '</span>').join('') + '</div>';
   if (zeroChecked.length) {
-    html += '<div class="summary-hint">Označeni tipovi sa 0 pitanja se ne uključuju u test: ' + escapeHtml(zeroChecked.join(', ')) + '.</div>';
+    html += '<div class="summary-hint">Označeni tipovi sa 0 pitanja se ne uključuju ' + (mode === 'banka' ? 'u pripremu' : 'u test') + ': ' + escapeHtml(zeroChecked.join(', ')) + '.</div>';
   }
   if (totalQ > MAX_TOTAL_QUESTIONS) {
     cls += ' warn';
-    html += '<div class="summary-warn">Najviše ' + MAX_TOTAL_QUESTIONS + ' pitanja po testu — smanji ukupan broj.</div>';
-  } else {
+    const limitScope = groupCount > 1 ? 'po testu (po grupi)' : (mode === 'banka' ? 'u pripremi' : 'po testu');
+    html += '<div class="summary-warn">Najviše ' + MAX_TOTAL_QUESTIONS + ' pitanja ' + limitScope + ' — smanji ukupan broj.</div>';
+  } else if (mode !== 'banka') {
     if (form.pageMode === 1 && totalQ > 16) {
-      html += '<div class="summary-hint">Za jednostrani test preporučuje se do 16 pitanja; raspored se automatski zbija da stane na jednu stranu.</div>';
+      html += '<div class="summary-hint">Za jednostrani test preporučuje se do 16 pitanja' + (groupCount > 1 ? ' po grupi' : '') + '; raspored se automatski zbija da stane na jednu stranu.</div>';
     } else if (form.pageMode === 2 && totalQ > 28) {
-      html += '<div class="summary-hint">Za dvostrani test preporučuje se do 28 pitanja.</div>';
+      html += '<div class="summary-hint">Za dvostrani test preporučuje se do 28 pitanja' + (groupCount > 1 ? ' po grupi' : '') + '.</div>';
     }
     if (totalP > 100) {
       html += '<div class="summary-hint">Ukupno je više od 100 bodova — provjeri bodovanje po pitanju.</div>';
@@ -634,6 +671,37 @@ function updatePageCards() {
   document.querySelectorAll('#pageOpts .opt-card').forEach((card) => {
     card.classList.toggle('active', !!checked && card.querySelector('input') === checked);
   });
+}
+
+function updateGroupCards() {
+  const current = String(currentGroupMode());
+  document.querySelectorAll('#groupOpts .opt-card').forEach((card) => {
+    card.classList.toggle('active', card.dataset.groups === current);
+  });
+}
+
+function syncDocModeUI() {
+  const mode = currentDocMode();
+  const isBanka = mode === 'banka';
+  document.querySelectorAll('#docModeOpts .opt-card').forEach((card) => {
+    card.classList.toggle('active', card.dataset.mode === mode);
+  });
+  if (document.body && document.body.classList) document.body.classList.toggle('doc-banka', isBanka);
+  const opts = $('testOptions');
+  if (opts) opts.style.display = isBanka ? 'none' : '';
+  const vf = $('vrijemeField');
+  if (vf) vf.style.display = isBanka ? 'none' : '';
+  const note = $('bankModeNote');
+  if (note) note.style.display = isBanka ? 'block' : 'none';
+  const dataLabel = $('testDataLabel');
+  if (dataLabel) dataLabel.textContent = isBanka ? 'Podaci o pripremi' : 'Podaci o testu';
+  const typesLabel = $('typesLabel');
+  if (typesLabel) typesLabel.textContent = isBanka ? 'Tipovi pitanja' : 'Tipovi pitanja i bodovanje';
+  const btn = $('generateBtn');
+  const btnText = $('btnText');
+  if (btnText && (!btn || !btn.disabled)) btnText.textContent = generateBtnLabel(mode);
+  if (!isBanka) updatePageCards();
+  updateGroupCards();
 }
 
 function updateSourceMeta(extra) {
@@ -807,8 +875,21 @@ function prepareSource(raw) {
   return { text, info, cut, chars: full.length };
 }
 
-function buildSystemPrompt() {
-  return `Ti si iskusan nastavnik i stručnjak za didaktiku. Na osnovu priloženog izvornog gradiva (PDF ili tekst) sastavljaš školski test za provjeru znanja, u JSON formatu, na bosanskom jeziku (ijekavica).
+function buildSystemPrompt(docMode) {
+  const isBanka = docMode === 'banka';
+  const intro = isBanka
+    ? 'Ti si iskusan nastavnik i stručnjak za didaktiku. Na osnovu priloženog izvornog gradiva (PDF ili tekst) sastavljaš pripremu za test za učenike (materijal za vježbu i samoprovjeru), u JSON formatu, na bosanskom jeziku (ijekavica).'
+    : 'Ti si iskusan nastavnik i stručnjak za didaktiku. Na osnovu priloženog izvornog gradiva (PDF ili tekst) sastavljaš školski test za provjeru znanja, u JSON formatu, na bosanskom jeziku (ijekavica).';
+  const naslovOpis = isBanka
+    ? String.raw`"naslov": "naslov pripreme (kratko i jasno, predmet i tema, npr. 'Elektronika — Poluvodičke diode'; ne ponavljaj 'Priprema za test' jer je to već naznačeno iznad naslova)"`
+    : String.raw`"naslov": "naslov testa (kratko i jasno, npr. 'Test iz elektronike — Poluvodičke diode')"`;
+  const pravilo3 = isBanka
+    ? '"objasnjenje" (1–2 rečenice) i "postupak" moraju biti stručno tačni i pomoći učeniku da razumije zašto je odgovor tačan i na šta treba obratiti pažnju. Kod tipova "puni" i "racunski" odgovor mora biti potpun i jasan.'
+    : '"objasnjenje" (1 rečenica) i "postupak" moraju biti stručno tačni i pomoći nastavniku pri bodovanju. Kod tipova "puni" i "racunski" odgovor mora biti potpun i jasan.';
+  const extraRule = isBanka
+    ? '\n7. Za svako pitanje obavezno popuni polje "objasnjenje" — ono se prikazuje učeniku u rješenjima na kraju pripreme, pa neka bude jasno i podučavajuće.'
+    : '';
+  return `${intro}
 
 VAŽNO: Vrati ISKLJUČIVO jedan validan JSON objekat — bez markdowna, bez markdown ograda, bez teksta prije ili poslije JSON-a. Sav tekst piši na bosanskom jeziku (ijekavica), latiničnim pismom. Koristi običan tekst i Unicode simbole za sve osim formula.
 
@@ -816,7 +897,7 @@ FORMULE (obavezno): Matematičke, fizičke, hemijske i logičke formule piši in
 
 JSON mora imati TAČNO ovu strukturu (ključevi istim imenom):
 {
-  "naslov": "naslov testa (kratko i jasno, npr. 'Test iz elektronike — Poluvodičke diode')",
+  ${naslovOpis},
   "upute": "kratka uputa učeniku (1–2 rečenice)",
   "pitanja": [ ... ]
 }
@@ -841,35 +922,70 @@ Svako pitanje ima polje "tip" i polja zavisno od tipa:
 PRAVILA (SVA MORAJU BITI ISPUNJENA):
 1. Broj pitanja svakog tipa MORA biti TAČNO onakav kakav je zadat u upitu (npr. 4 pitanja tipa "zaokruzi", 3 tipa "dopuni"...). Ako je za neki tip traženo 0 pitanja, taj tip NE uključuj u "pitanja".
 2. Sva pitanja temelji ISKLJUČIVO na priloženom izvornom gradivu. Pokrij što više ključnih pojmova iz gradiva; pitanja neka budu raznovrsna, jasna i nedvosmislena, prilagođena razredu i predmetu. Ne izmišljaj činjenice kojih nema u gradivu (osim općepoznatih provjera razumijevanja neposredno vezanih za gradivo).
-3. "objasnjenje" (1 rečenica) i "postupak" moraju biti stručno tačni i pomoći nastavniku pri bodovanju. Kod tipova "puni" i "racunski" odgovor mora biti potpun i jasan.
+3. ${pravilo3}
 4. Grupiši pitanja po tipovima u redoslijedu: zaokruzi, dopuni, tacno, spoj, puni, racunski.
 5. Koristi najmanje 2 pitanja sa formulom ili računom u $...$ gdje to gradivo dopušta.
-6. Ne otkrivaj tačan odgovor u tekstu pitanja ni u ponuđenim opcijama (učenik ne smije vidjeti rješenje).`;
+6. Ne otkrivaj tačan odgovor u tekstu pitanja ni u ponuđenim opcijama (učenik ne smije vidjeti rješenje).${extraRule}`;
 }
 
-function buildUserPrompt(form, source, attempt, lastError) {
+function buildUserPrompt(form, source, attempt, lastError, opts) {
+  opts = opts || {};
+  const isBanka = (opts.mode || form.docMode) === 'banka';
+  const groupLabel = opts.groupLabel || '';
+  const groupCount = Number(opts.groupCount) || 0;
+  const isGroup = !isBanka && groupLabel && groupCount > 1;
   const lines = [];
-  lines.push('Sastavi test za provjeru znanja iz priloženog izvornog gradiva.');
+  lines.push(isBanka
+    ? 'Sastavi pripremu za test (materijal za vježbu i samoprovjeru učenika) iz priloženog izvornog gradiva.'
+    : 'Sastavi test za provjeru znanja iz priloženog izvornog gradiva.');
   lines.push('');
-  lines.push('Podaci o testu:');
+  lines.push(isBanka ? 'Podaci o pripremi:' : 'Podaci o testu:');
   lines.push('- Predmet: ' + form.predmet);
   lines.push('- Razred: ' + (form.razred || '(nije navedeno)'));
   if (form.tema) lines.push('- Nastavna tema / jedinica: ' + form.tema);
-  lines.push('- Vrijeme rada: ' + form.vrijeme + ' minuta');
+  if (!isBanka) lines.push('- Vrijeme rada: ' + form.vrijeme + ' minuta');
   lines.push('- Škola: ' + (form.skola || '(nije navedeno)'));
   lines.push('- Nastavnik: ' + (form.nastavnik || '(nije navedeno)'));
-  if (form.napomene) lines.push('- Napomene za izradu testa: ' + form.napomene);
+  if (form.napomene) lines.push((isBanka ? '- Napomene za izradu pripreme: ' : '- Napomene za izradu testa: ') + form.napomene);
+  if (isGroup) {
+    lines.push('');
+    lines.push('GRUPA ' + groupLabel + ' (grupa ' + (opts.groupIndex || 1) + ' od ' + groupCount + '):');
+    lines.push('Sastavi test samo za ovu grupu. Pitanja u grupi ' + groupLabel + ' moraju biti DRUGAČIJA od pitanja u ostalim grupama (drugi zadaci, drugačije formulacije), ali istog broja pitanja po tipovima i istog bodovanja. Nemoj u naslov niti u tekst pitanja uključivati oznaku grupe — aplikacija sama dodaje „GRUPA ' + groupLabel + '“.');
+    if (opts.previousTitle) {
+      lines.push('Koristi isti naslov i upute kao prethodna grupa: naslov „' + opts.previousTitle + '“' + (opts.previousUpute ? ', upute „' + opts.previousUpute + '“' : '') + '.');
+    }
+    if (Array.isArray(opts.previousQuestions) && opts.previousQuestions.length) {
+      lines.push('');
+      lines.push('Pitanja koja su već iskorištena u prethodnim grupama (NE ponavljaj ih, sastavi druga pitanja):');
+      let budget = 2600;
+      opts.previousQuestions.forEach((q) => {
+        const text = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+        if (!text || budget <= 0) return;
+        const line = '- ' + text;
+        if (line.length > budget) return;
+        budget -= line.length + 1;
+        lines.push(line);
+      });
+    }
+  }
   lines.push('');
   lines.push('Obavezni broj pitanja po tipovima (TAČNO ovoliko pitanja svakog tipa):');
   TIP_ORDER.forEach((tip) => {
     const n = form.counts[tip] || 0;
     if (n > 0) {
-      lines.push('- "' + tip + '" (' + TIPOVI[tip].naziv + '): ' + n + ' ' + pitanjaWord(n) + ' — svako pitanje nosi ' + form.points[tip] + ' ' + pointsWord(form.points[tip]) + '.');
+      lines.push(isBanka
+        ? '- "' + tip + '" (' + TIPOVI[tip].naziv + '): ' + n + ' ' + pitanjaWord(n) + '.'
+        : '- "' + tip + '" (' + TIPOVI[tip].naziv + '): ' + n + ' ' + pitanjaWord(n) + ' — svako pitanje nosi ' + form.points[tip] + ' ' + pointsWord(form.points[tip]) + '.');
     }
   });
   lines.push('');
-  lines.push('Naslov testa predloži kratko i jasno (može sadržati predmet i temu), a "upute" neka budu 1–2 rečenice upute učeniku.');
-  lines.push('Sva pitanja (ukupno ' + totalQuestionCount(form.counts) + ') moraju biti u nizu "pitanja".');
+  if (isBanka) {
+    lines.push('Naslov pripreme predloži kratko i jasno kao predmet i temu (npr. „Elektronika — Poluvodičke diode“); ne ponavljaj „Priprema za test“ jer se taj naslov već prikazuje iznad. Polje "upute" neka budu 1–2 rečenice upute učeniku kako da koristi pripremu.');
+    lines.push('Sva pitanja (ukupno ' + totalQuestionCount(form.counts) + ') moraju biti u nizu "pitanja". Svako pitanje mora imati korisno polje "objasnjenje"; tačni odgovori i objašnjenja se prikazuju na kraju pripreme.');
+  } else {
+    lines.push('Naslov testa predloži kratko i jasno (može sadržati predmet i temu), a "upute" neka budu 1–2 rečenice upute učeniku.');
+    lines.push('Sva pitanja (ukupno ' + totalQuestionCount(form.counts) + ') moraju biti u nizu "pitanja".');
+  }
   lines.push('');
   if (source && source.info) lines.push('Izvor: ' + source.info + '.');
   lines.push('IZVORNO GRADIVO (na osnovu njega sastavi pitanja):');
@@ -1259,8 +1375,10 @@ function normalizeTest(raw, form) {
 
   if (!pitanja.length) throw new Error('AI nije vratio nijedno ispravno pitanje.');
 
-  const naslov = asString(raw.naslov !== undefined ? raw.naslov : (raw.title !== undefined ? raw.title : raw.naziv)) ||
-    ('Test iz predmeta ' + (form.predmet || '') + (form.tema ? ' — ' + form.tema : '')) || 'Test';
+  const fallbackTitle = form.docMode === 'banka'
+    ? ([form.predmet, form.tema].filter(Boolean).join(' — ') || 'Priprema za test')
+    : ('Test iz predmeta ' + (form.predmet || '') + (form.tema ? ' — ' + form.tema : '') || 'Test');
+  const naslov = asString(raw.naslov !== undefined ? raw.naslov : (raw.title !== undefined ? raw.title : raw.naziv)) || fallbackTitle;
   const upute = asString(raw.upute !== undefined ? raw.upute : (raw.uputstvo !== undefined ? raw.uputstvo : (raw.instructions !== undefined ? raw.instructions : raw.uputa))) ||
     'Pažljivo pročitaj svako pitanje i odgovori prema uputstvu. Piši čitko.';
 
@@ -1338,27 +1456,39 @@ function maxTokensForModel(providerId, model) {
   return 16000;
 }
 
-async function requestTest(form, source, providerId, key, model) {
+async function requestTest(form, source, providerId, key, model, opts) {
+  opts = opts || {};
+  const mode = opts.mode || form.docMode || 'test';
   const wanted = form.counts;
   const maxTokens = maxTokensForModel(providerId, model);
+  const isGroupRun = !!(opts.groupLabel && Number(opts.groupCount) > 1);
+  const groupPrefix = isGroupRun
+    ? 'Grupa ' + opts.groupLabel + ' (' + (opts.groupIndex || 1) + '/' + opts.groupCount + '): '
+    : '';
+  const what = mode === 'banka'
+    ? 'pripremu za test'
+    : (isGroupRun ? 'test za grupu ' + opts.groupLabel : 'test');
+  const pStart = opts.progressStart != null && Number.isFinite(Number(opts.progressStart)) ? Number(opts.progressStart) : 18;
+  const pEnd = opts.progressEnd != null && Number.isFinite(Number(opts.progressEnd)) ? Number(opts.progressEnd) : 48;
+  const pSpan = Math.max(2, pEnd - pStart);
   let lastErr = null;
   let best = null;
 
   for (let attempt = 1; attempt <= 2; attempt++) {
-    if (attempt > 1) setLoadingPct(42, 'Odgovor nije bio potpun — ponavljam upit...');
-    else setLoadingPct(18, 'Šaljem upit modelu ' + model + '...');
+    if (attempt > 1) setLoadingPct(pStart + pSpan * 0.55, groupPrefix + 'Odgovor nije bio potpun — ponavljam upit...');
+    else setLoadingPct(pStart, groupPrefix + 'Šaljem upit modelu ' + model + '...');
 
     const slowHint = setTimeout(() => {
       try {
         if ($('loadingOverlay').classList.contains('active')) {
-          setLoadingPct(35, 'Model još generiše test... besplatni modeli mogu potrajati do 2–3 minute.');
+          setLoadingPct(pStart + pSpan * 0.4, groupPrefix + 'Model još generiše ' + what + '... besplatni modeli mogu potrajati do 2–3 minute.');
         }
       } catch (_) {}
     }, 25000);
     const verySlowHint = setTimeout(() => {
       try {
         if ($('loadingOverlay').classList.contains('active')) {
-          setLoadingPct(40, 'Još čekamo odgovor modela... Ako ne odgovori na vrijeme, javit ćemo grešku pa možeš probati drugi model ili smanjiti broj pitanja.');
+          setLoadingPct(pStart + pSpan * 0.65, groupPrefix + 'Još čekamo odgovor modela... Ako ne odgovori na vrijeme, javit ćemo grešku pa možeš probati drugi model ili smanjiti broj pitanja.');
         }
       } catch (_) {}
     }, 75000);
@@ -1369,8 +1499,8 @@ async function requestTest(form, source, providerId, key, model) {
         provider: providerId,
         apiKey: key || undefined,
         model,
-        system: buildSystemPrompt(),
-        prompt: buildUserPrompt(form, source, attempt, lastErr ? lastErr.message : ''),
+        system: buildSystemPrompt(mode),
+        prompt: buildUserPrompt(form, source, attempt, lastErr ? lastErr.message : '', Object.assign({}, opts, { mode })),
         maxTokens,
         temperature: 0.35,
         json: true
@@ -1458,9 +1588,12 @@ function previewItemHtml(q) {
   }
 }
 
-function previewSolutionItem(q) {
+function previewSolutionItem(q, opts) {
+  opts = opts || {};
+  const prep = !!opts.prep;
+  const showPoints = opts.showPoints !== false;
   const e = escapeHtml;
-  const pts = '<span class="tp-pts">(' + e(String(q.bodovi)) + ' ' + pointsWord(q.bodovi) + ')</span>';
+  const pts = showPoints ? '<span class="tp-pts">(' + e(String(q.bodovi)) + ' ' + pointsWord(q.bodovi) + ')</span>' : '';
   let core = '';
   let extra = '';
   switch (q.tip) {
@@ -1488,7 +1621,11 @@ function previewSolutionItem(q) {
     default:
       core = previewRichHtml(q.odgovor || '');
   }
-  if (q.objasnjenje) extra += '<div class="tp-sol-extra">' + previewRichHtml(q.objasnjenje) + '</div>';
+  if (q.objasnjenje) {
+    extra += prep
+      ? '<div class="tp-sol-extra"><b>Objašnjenje:</b> ' + previewRichHtml(q.objasnjenje) + '</div>'
+      : '<div class="tp-sol-extra">' + previewRichHtml(q.objasnjenje) + '</div>';
+  }
   return '<li class="tp-sol-item"><div class="tp-sol-main">' + core + pts + '</div>' + extra + '</li>';
 }
 
@@ -1504,13 +1641,32 @@ function previewPointsTableHtml(blocks, test) {
     '<tbody>' + rows + '</tbody><tfoot><tr><td><b>UKUPNO</b></td><td>' + (test.pitanja || []).length + '</td><td></td><td><b>' + test.totalBodovi + '</b></td></tr></tfoot></table>';
 }
 
-function renderPreview(test, form) {
+function previewTestHeaderHtml(test, form, opts) {
+  opts = opts || {};
   const e = escapeHtml;
-  const blocks = groupTestBlocks(test);
   let html = '';
+  if (opts.banka) {
+    html += '<div class="tp-head tp-head-banka">';
+    if (form.skola) html += '<div class="tp-school">' + e(form.skola) + '</div>';
+    html += '<div class="tp-doc-kicker">Priprema za test</div>';
+    const prepFallbackTitle = [form.predmet, form.tema].filter(Boolean).join(' — ') || 'Priprema za test';
+    html += '<h2 class="tp-title">' + previewRichHtml(test.naslov || prepFallbackTitle) + '</h2>';
+    const meta = [];
+    if (form.predmet) meta.push(e(form.predmet));
+    if (form.razred) meta.push('Razred: ' + e(form.razred));
+    meta.push('Broj pitanja: ' + ((test.pitanja || []).length));
+    html += '<div class="tp-meta">' + meta.join('<span class="tp-dot">•</span>') + '</div>';
+    const upute = [test.upute, form.napomene].filter(Boolean).join(' ');
+    html += '<div class="tp-uputa tp-banka-uputa">';
+    if (upute) html += '<div><b>Uputa:</b> ' + previewRichHtml(upute) + '</div>';
+    html += '<div class="tp-banka-hint">Tačni odgovori i objašnjenja nalaze se na kraju dokumenta.</div>';
+    html += '</div></div>';
+    return html;
+  }
 
   html += '<div class="tp-head">';
   if (form.skola) html += '<div class="tp-school">' + e(form.skola) + '</div>';
+  if (opts.groupLabel) html += '<div class="tp-group-badge">GRUPA ' + e(opts.groupLabel) + '</div>';
   html += '<h2 class="tp-title">' + previewRichHtml(test.naslov || '') + '</h2>';
   const meta = [];
   if (form.predmet) meta.push(e(form.predmet));
@@ -1527,33 +1683,92 @@ function renderPreview(test, form) {
   const upute = [test.upute, form.napomene].filter(Boolean).join(' ');
   if (upute) html += '<div class="tp-uputa"><b>Uputa:</b> ' + previewRichHtml(upute) + '</div>';
   html += '</div>';
+  return html;
+}
 
+function previewSectionsHtml(blocks, opts) {
+  opts = opts || {};
+  const showPoints = opts.showPoints !== false;
+  let html = '';
   blocks.forEach((b, bi) => {
     html += '<div class="tp-section">';
     html += '<div class="tp-section-head">' +
-      '<span class="tp-section-title">' + rimski(bi + 1) + '. ' + e(b.def.naziv) + '</span>' +
-      '<span class="tp-section-pts">(' + b.pointsTotal + ' ' + pointsWord(b.pointsTotal) + ')</span>' +
+      '<span class="tp-section-title">' + rimski(bi + 1) + '. ' + escapeHtml(b.def.naziv) + '</span>' +
+      (showPoints ? '<span class="tp-section-pts">(' + b.pointsTotal + ' ' + pointsWord(b.pointsTotal) + ')</span>' : '') +
       '</div>';
-    html += '<div class="tp-section-instr">' + e(b.def.uputa) + '</div>';
+    html += '<div class="tp-section-instr">' + escapeHtml(b.def.uputa) + '</div>';
     html += '<ol class="tp-items" start="' + b.items[0].broj + '">';
     b.items.forEach((q) => {
       html += '<li class="tp-item">' + previewItemHtml(q) + '</li>';
     });
     html += '</ol></div>';
   });
+  return html;
+}
 
-  if (form.includeSolutions) {
-    html += '<div class="tp-solutions">';
-    html += '<h3 class="tp-sol-heading">Rješenja i bodovanje</h3>';
-    html += '<div class="tp-sol-sub">' + previewRichHtml(test.naslov || '') + '</div>';
-    html += '<ol class="tp-sol-items">';
-    blocks.forEach((b) => {
-      b.items.forEach((q) => { html += previewSolutionItem(q); });
-    });
-    html += '</ol>';
+function previewSolutionsHtml(test, form, blocks, opts) {
+  opts = opts || {};
+  const showPoints = opts.showPoints !== false;
+  const prep = !!opts.prep;
+  const heading = opts.heading || (prep ? 'Rješenja i objašnjenja' : 'Rješenja i bodovanje');
+  let html = '';
+  html += '<div class="tp-solutions' + (prep ? ' tp-solutions-banka' : '') + '">';
+  html += '<h3 class="tp-sol-heading">' + escapeHtml(heading) + '</h3>';
+  html += '<div class="tp-sol-sub">' + previewRichHtml(test.naslov || '') + '</div>';
+  html += '<ol class="tp-sol-items">';
+  blocks.forEach((b) => {
+    b.items.forEach((q) => { html += previewSolutionItem(q, { showPoints, prep }); });
+  });
+  html += '</ol>';
+  if (showPoints) {
     html += '<h4 class="tp-sol-subheading">Bodovanje</h4>';
     html += previewPointsTableHtml(blocks, test);
-    html += '</div>';
+  }
+  html += '</div>';
+  return html;
+}
+
+function renderPreview(input, form) {
+  const e = escapeHtml;
+  const tests = Array.isArray(input) ? input : [input];
+  const first = tests[0];
+  const isBanka = form && form.docMode === 'banka';
+  const isGroups = !isBanka && tests.length > 1;
+  let html = '';
+
+  if (isBanka) {
+    const blocks = groupTestBlocks(first);
+    html += previewTestHeaderHtml(first, form, { banka: true });
+    html += previewSectionsHtml(blocks, { showPoints: false });
+    html += previewSolutionsHtml(first, form, blocks, { heading: 'Rješenja i objašnjenja', showPoints: false, prep: true });
+  } else if (isGroups) {
+    const labels = groupLabelsFor(tests.length);
+    tests.forEach((test, gi) => {
+      const label = test.grupa || labels[gi] || String.fromCharCode(65 + gi);
+      if (gi > 0) html += '<div class="tp-group-sep" aria-hidden="true"></div>';
+      html += '<div class="tp-group-block">';
+      html += previewTestHeaderHtml(test, form, { groupLabel: label });
+      html += previewSectionsHtml(groupTestBlocks(test), { showPoints: true });
+      html += '</div>';
+    });
+    if (form.includeSolutions) {
+      html += '<div class="tp-group-sep" aria-hidden="true"></div>';
+      tests.forEach((test, gi) => {
+        const label = test.grupa || labels[gi] || String.fromCharCode(65 + gi);
+        if (gi > 0) html += '<div class="tp-group-sep" aria-hidden="true"></div>';
+        html += previewSolutionsHtml(test, form, groupTestBlocks(test), {
+          heading: 'Rješenja i bodovanje — GRUPA ' + label,
+          showPoints: true
+        });
+      });
+    }
+  } else {
+    const blocks = groupTestBlocks(first);
+    html += previewTestHeaderHtml(first, form, {});
+    html += previewSectionsHtml(blocks, { showPoints: true });
+    if (form.includeSolutions) {
+      html += previewSolutionsHtml(first, form, blocks, { heading: 'Rješenja i bodovanje', showPoints: true });
+    }
   }
 
   html += '<div class="prep-foot"><span>Generisano pomoću testmoj-app.vercel.app</span><span>' + e(generatedMeta.filename || 'test') + '</span></div>';
@@ -1661,26 +1876,119 @@ function normalizeForSearch(s) {
 }
 
 /* Broji strane testa i pronalazi početak strana sa rješenjima po naslovu
-   „RJEŠENJA I BODOVANJE“ u tekstu PDF-a. */
-async function inspectPdf(blob) {
+   „RJEŠENJA I BODOVANJE“ (odnosno „RJEŠENJA I OBJAŠNJENJA“ za pripremu) u
+   tekstu PDF-a. Za grupe prepoznaje početak svake grupe i rješenja po oznaci
+   „GRUPA A/B/C“ u zaglavlju/podnožju i naslovu rješenja. */
+async function inspectPdf(blob, opts) {
+  opts = opts || {};
   if (typeof pdfjsLib === 'undefined') return null;
   const buf = await blob.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
   try {
     const pages = pdf.numPages;
-    let testPages = pages;
-    let solutionsStartPage = 0;
+    const pageTexts = [];
+    const pageBigTexts = [];
     for (let i = 1; i <= pages; i++) {
       const page = await pdf.getPage(i);
       const tc = await page.getTextContent();
-      const text = (tc.items || []).map((it) => (it && it.str) || '').join(' ');
-      if (normalizeForSearch(text).includes('RJESENJA I BODOVANJE')) {
-        solutionsStartPage = i;
-        testPages = i - 1;
-        break;
-      }
+      let text = '';
+      let big = '';
+      (tc.items || []).forEach((it) => {
+        const str = (it && it.str) || '';
+        if (!str) return;
+        text += ' ' + str;
+        const h = Math.abs((it.transform && it.transform[3]) || 0);
+        if (h >= 12) big += ' ' + str;
+      });
+      pageTexts.push(normalizeForSearch(text));
+      /* Naslovi rješenja ispisani su krupnim slovima (\Large, ~14 pt);
+         običan tekst/uputa koji spominje „rješenja i objašnjenja“ je manji,
+         pa ga ovako ne možemo zamijeniti s naslovom strana rješenja. */
+      pageBigTexts.push(normalizeForSearch(big).replace(/\s+/g, ' ').trim());
     }
-    return { pages, testPages, solutionsStartPage };
+    const compact = pageTexts.map((t) => t.replace(/\s+/g, ' ').trim());
+    const compactNoSpace = compact.map((t) => t.replace(/\s+/g, ''));
+    const hasBankaSol = pageBigTexts.map((t) => t.startsWith('RJESENJA I OBJASNJENJA'));
+    const hasTestSol = pageBigTexts.map((t) => t.startsWith('RJESENJA I BODOVANJE'));
+
+    if (opts.mode === 'banka') {
+      let solutionsStartPage = 0;
+      for (let i = 0; i < pages; i++) {
+        if (hasBankaSol[i]) { solutionsStartPage = i + 1; break; }
+      }
+      return {
+        pages,
+        mode: 'banka',
+        testPages: solutionsStartPage ? solutionsStartPage - 1 : pages,
+        solutionsStartPage
+      };
+    }
+
+    const labels = Array.isArray(opts.groupLabels) && opts.groupLabels.length
+      ? opts.groupLabels.map((l) => normalizeForSearch(l).trim())
+      : null;
+
+    if (!labels) {
+      let solutionsStartPage = 0;
+      for (let i = 0; i < pages; i++) {
+        if (hasTestSol[i]) { solutionsStartPage = i + 1; break; }
+      }
+      return { pages, testPages: solutionsStartPage ? solutionsStartPage - 1 : pages, solutionsStartPage };
+    }
+
+    const pageHasGroup = (pageIdx, label) => {
+      const safe = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const spaced = new RegExp('GRUPA\\s+' + safe + '(?![A-Z])');
+      return spaced.test(compact[pageIdx]) || compactNoSpace[pageIdx].includes('GRUPA' + label);
+    };
+    const testStarts = [];
+    const solStarts = [];
+    labels.forEach((label) => {
+      let ts = 0;
+      let ss = 0;
+      for (let i = 0; i < pages; i++) {
+        if (!pageHasGroup(i, label)) continue;
+        if (hasTestSol[i]) {
+          if (!ss) ss = i + 1;
+        } else if (!ts) {
+          ts = i + 1;
+        }
+      }
+      testStarts.push(ts);
+      solStarts.push(ss);
+    });
+    const firstSol = solStarts.filter(Boolean).sort((a, b) => a - b)[0] || 0;
+    const groups = labels.map((label, gi) => {
+      const ts = testStarts[gi] || 0;
+      let testPages = 0;
+      if (ts) {
+        const nextTest = testStarts.slice(gi + 1).filter((x) => x > ts).sort((a, b) => a - b)[0] || 0;
+        const end = nextTest ? nextTest - 1 : (firstSol ? firstSol - 1 : pages);
+        testPages = Math.max(0, end - ts + 1);
+      }
+      const ss = solStarts[gi] || 0;
+      let solutionsPages = 0;
+      if (ss) {
+        const nextSol = solStarts.slice(gi + 1).filter((x) => x > ss).sort((a, b) => a - b)[0] || 0;
+        const end = nextSol ? nextSol - 1 : pages;
+        solutionsPages = Math.max(0, end - ss + 1);
+      }
+      return {
+        label: opts.groupLabels[gi],
+        testStartPage: ts,
+        testPages,
+        solutionsStartPage: ss,
+        solutionsPages
+      };
+    });
+    return {
+      pages,
+      testPages: groups.reduce((m, g) => Math.max(m, g.testPages), 0),
+      testPagesTotal: groups.reduce((sum, g) => sum + g.testPages, 0),
+      solutionsStartPage: firstSol,
+      solutionsPagesTotal: groups.reduce((sum, g) => sum + g.solutionsPages, 0),
+      groups
+    };
   } finally {
     try { await pdf.destroy(); } catch (_) {}
   }
@@ -1715,11 +2023,49 @@ function showResultNote(notes, warn) {
   el.style.display = 'block';
 }
 
-function buildResultSummary(test, info) {
+function buildResultSummary(test, info, form, tests) {
   const parts = [];
-  if (test) {
-    parts.push((test.pitanja || []).length + ' ' + pitanjaWord((test.pitanja || []).length));
-    parts.push(test.totalBodovi + ' ' + pointsWord(test.totalBodovi));
+  const mode = form && form.docMode === 'banka' ? 'banka' : 'test';
+  const list = Array.isArray(tests) && tests.length ? tests : (test ? [test] : []);
+  const primary = test || list[0];
+
+  if (mode === 'banka') {
+    if (primary) {
+      parts.push((primary.pitanja || []).length + ' ' + pitanjaWord((primary.pitanja || []).length));
+    }
+    if (info && info.testPages) parts.push(info.testPages + ' ' + stranaWord(info.testPages) + ' pitanja');
+    if (info && info.solutionsStartPage) {
+      const solPages = Math.max(0, info.pages - info.solutionsStartPage + 1);
+      parts.push(solPages + ' ' + stranaWord(solPages) + ' rješenja');
+    }
+    return parts.join(' · ');
+  }
+
+  if (list.length > 1) {
+    const count = list.length;
+    const q = primary ? (primary.pitanja || []).length : 0;
+    const p = primary ? primary.totalBodovi : 0;
+    parts.push(count + ' grupe');
+    parts.push(q + ' ' + pitanjaWord(q) + ' po grupi');
+    parts.push(p + ' ' + pointsWord(p) + ' po grupi');
+    if (info && Array.isArray(info.groups) && info.groups.length) {
+      const testTotal = info.groups.reduce((sum, g) => sum + (g.testPages || 0), 0);
+      const solTotal = info.groups.reduce((sum, g) => sum + (g.solutionsPages || 0), 0);
+      if (testTotal) parts.push(testTotal + ' ' + stranaWord(testTotal) + ' testova');
+      if (solTotal) parts.push(solTotal + ' ' + stranaWord(solTotal) + ' rješenja');
+    } else if (info) {
+      if (info.testPagesTotal) parts.push(info.testPagesTotal + ' ' + stranaWord(info.testPagesTotal) + ' testova');
+      if (info.solutionsStartPage) {
+        const solPages = Math.max(0, info.pages - info.solutionsStartPage + 1);
+        parts.push(solPages + ' ' + stranaWord(solPages) + ' rješenja');
+      }
+    }
+    return parts.join(' · ');
+  }
+
+  if (primary) {
+    parts.push((primary.pitanja || []).length + ' ' + pitanjaWord((primary.pitanja || []).length));
+    parts.push(primary.totalBodovi + ' ' + pointsWord(primary.totalBodovi));
   }
   if (info && info.testPages) parts.push(info.testPages + ' ' + stranaWord(info.testPages) + ' testa');
   if (info && info.solutionsStartPage) {
@@ -1749,6 +2095,7 @@ function hideResults() {
   if (texObjectUrl) { URL.revokeObjectURL(texObjectUrl); texObjectUrl = null; }
   generatedLatex = '';
   generatedTest = null;
+  generatedTests = null;
   generatedForm = null;
 }
 
@@ -1771,16 +2118,31 @@ function showPDF(blob, filename, form, info, notes, warn) {
   $('fallbackBox').style.display = 'none';
   $('pdfWrap').style.display = 'block';
   $('testSection').classList.add('visible');
-  $('resultSummary').textContent = buildResultSummary(generatedTest, info);
+  $('resultSummary').textContent = buildResultSummary(generatedTest, info, form, generatedTests);
   showResultNote(notes, warn);
 
   setLoadingPct(100, 'Gotovo!');
   setTimeout(() => {
     hideLoading();
     setLoading(false);
-    let msg = '✓ Test je generisan!';
-    if (generatedTest) {
-      msg += ' ' + (form.predmet || '') + ' · ' + generatedTest.pitanja.length + ' ' + pitanjaWord(generatedTest.pitanja.length) + ' · ' + generatedTest.totalBodovi + ' ' + pointsWord(generatedTest.totalBodovi) + '.';
+    const mode = form && form.docMode === 'banka' ? 'banka' : 'test';
+    const testList = generatedTests && generatedTests.length ? generatedTests : (generatedTest ? [generatedTest] : []);
+    let msg = '';
+    if (mode === 'banka') {
+      msg = '✓ Priprema za test je generisana!';
+      if (generatedTest) {
+        msg += ' ' + (form.predmet || '') + ' · ' + generatedTest.pitanja.length + ' ' + pitanjaWord(generatedTest.pitanja.length) + '.';
+      }
+    } else if (testList.length > 1) {
+      msg = '✓ Testovi za ' + testList.length + ' grupe su generisani!';
+      if (generatedTest) {
+        msg += ' ' + (form.predmet || '') + ' · ' + generatedTest.pitanja.length + ' ' + pitanjaWord(generatedTest.pitanja.length) + ' po grupi · ' + generatedTest.totalBodovi + ' ' + pointsWord(generatedTest.totalBodovi) + ' po grupi.';
+      }
+    } else {
+      msg = '✓ Test je generisan!';
+      if (generatedTest) {
+        msg += ' ' + (form.predmet || '') + ' · ' + generatedTest.pitanja.length + ' ' + pitanjaWord(generatedTest.pitanja.length) + ' · ' + generatedTest.totalBodovi + ' ' + pointsWord(generatedTest.totalBodovi) + '.';
+      }
     }
     msg += ' PDF je spreman za preuzimanje.';
     if (warn) msg += ' Provjeri napomenu iznad PDF-a.';
@@ -1798,7 +2160,7 @@ function showFallbackUI(filename, form, errors) {
     : 'Online kompajler nije vratio PDF. Pokušaj ponovo za nekoliko trenutaka.';
   $('fallbackBox').style.display = 'block';
   $('testSection').classList.add('visible');
-  $('resultSummary').textContent = buildResultSummary(generatedTest, null);
+  $('resultSummary').textContent = buildResultSummary(generatedTest, null, form, generatedTests);
   try { $('testSection').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) {}
 }
 
@@ -1806,6 +2168,9 @@ async function generateTest() {
   if ($('generateBtn').disabled) return;
 
   const form = readForm();
+  const mode = form.docMode === 'banka' ? 'banka' : 'test';
+  const groupCount = mode === 'test' ? form.groupMode : 1;
+  const groupLabels = groupCount > 1 ? groupLabelsFor(groupCount) : [];
   const providerId = currentProvider;
   const key = val('apiKey');
   const model = val('model') || PROVIDERS[providerId].models[0];
@@ -1827,6 +2192,7 @@ async function generateTest() {
     showStatus('error', 'Ukupan broj pitanja može biti najviše ' + MAX_TOTAL_QUESTIONS + '. Smanji broj pitanja po tipovima.');
     const sec = document.querySelector('.types-section');
     if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else $('tipoviList').scrollIntoView({ behavior: 'smooth', block: 'start' });
     return;
   }
   const rawSource = val('izvorText');
@@ -1846,7 +2212,14 @@ async function generateTest() {
   }
 
   setLoading(true);
-  showStatus('info', 'Generisanje testa je u toku...');
+  if ($('loadingTitle')) {
+    $('loadingTitle').textContent = mode === 'banka'
+      ? 'Generisanje pripreme za test'
+      : (groupCount > 1 ? 'Generisanje testova (' + groupCount + ' grupe)' : 'Generisanje testa');
+  }
+  showStatus('info', mode === 'banka'
+    ? 'Generisanje pripreme za test je u toku...'
+    : (groupCount > 1 ? 'Generisanje testova za ' + groupCount + ' grupe je u toku...' : 'Generisanje testa je u toku...'));
   showLoading();
   hideResults();
 
@@ -1855,21 +2228,81 @@ async function generateTest() {
     await new Promise((r) => setTimeout(r, 30));
     const source = prepareSource(rawSource);
 
-    const aiResult = await requestTest(form, source, providerId, key, model);
-    const test = aiResult.test;
+    const tests = [];
     const notes = [];
     let warn = false;
-    if (aiResult.warning) { notes.push(aiResult.warning); warn = true; }
 
-    setLoadingPct(56, 'Sastavljam LaTeX dokument...');
+    if (mode === 'banka') {
+      const aiResult = await requestTest(form, source, providerId, key, model, {
+        mode: 'banka',
+        progressStart: 16,
+        progressEnd: 50
+      });
+      tests.push(aiResult.test);
+      if (aiResult.warning) { notes.push(aiResult.warning); warn = true; }
+    } else if (groupCount === 1) {
+      const aiResult = await requestTest(form, source, providerId, key, model, {
+        mode: 'test',
+        progressStart: 16,
+        progressEnd: 50
+      });
+      tests.push(aiResult.test);
+      if (aiResult.warning) { notes.push(aiResult.warning); warn = true; }
+    } else {
+      const usedTexts = [];
+      const span = (50 - 14) / groupCount;
+      for (let gi = 0; gi < groupCount; gi++) {
+        const label = groupLabels[gi];
+        setLoadingPct(14 + span * gi, 'Grupa ' + label + ' (' + (gi + 1) + '/' + groupCount + '): priprema upita...');
+        let aiResult;
+        try {
+          aiResult = await requestTest(form, source, providerId, key, model, {
+            mode: 'test',
+            groupCount,
+            groupLabel: label,
+            groupIndex: gi + 1,
+            previousQuestions: usedTexts.slice(),
+            previousTitle: gi > 0 ? tests[0].naslov : '',
+            previousUpute: gi > 0 ? tests[0].upute : '',
+            progressStart: 14 + span * gi,
+            progressEnd: 14 + span * (gi + 1)
+          });
+        } catch (err) {
+          throw new Error('Grupa ' + label + ': ' + (err && err.message ? err.message : String(err)));
+        }
+        const test = aiResult.test;
+        if (gi > 0 && tests[0]) {
+          if (tests[0].naslov) test.naslov = tests[0].naslov;
+          if (tests[0].upute) test.upute = tests[0].upute;
+        }
+        test.grupa = label;
+        tests.push(test);
+        (test.pitanja || []).forEach((q) => {
+          const text = String((q && q.tekst) || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+          if (text) usedTexts.push(text);
+        });
+        if (aiResult.warning) { notes.push('Grupa ' + label + ': ' + aiResult.warning); warn = true; }
+        setLoadingPct(14 + span * (gi + 1), 'Grupa ' + label + ' je gotova...');
+      }
+    }
+
+    setLoadingPct(54, 'Sastavljam LaTeX dokument...');
     await new Promise((r) => setTimeout(r, 30));
 
-    generatedTest = test;
+    generatedTests = tests;
+    generatedTest = tests[0];
     generatedForm = form;
-    const filename = makeTestFilename(form.predmet, form.razred);
+    const filename = mode === 'banka'
+      ? makePripremaFilename(form.predmet, form.razred)
+      : makeTestFilename(form.predmet, form.razred);
     generatedMeta = { filename, predmet: form.predmet, razred: form.razred, tema: form.tema };
 
-    renderPreview(test, form);
+    if ($('resultTitle')) {
+      $('resultTitle').textContent = mode === 'banka'
+        ? 'Generisana Priprema za Test'
+        : (groupCount > 1 ? 'Generisani Testovi — Grupe ' + groupLabels.join(', ') : 'Generisani Test');
+    }
+    renderPreview(groupCount > 1 ? tests : tests[0], form);
     $('testSection').classList.add('visible');
     $('fallbackBox').style.display = 'none';
     $('pdfWrap').style.display = 'none';
@@ -1877,23 +2310,60 @@ async function generateTest() {
     $('openPdfBtn').style.display = 'none';
     $('resultNote').style.display = 'none';
     $('resultNote').innerHTML = '';
-    $('resultSummary').textContent = buildResultSummary(test, null);
+    $('resultSummary').textContent = buildResultSummary(tests[0], null, form, tests);
 
-    const blocks = groupTestBlocks(test);
+    const finishFallback = (latex, errors) => {
+      generatedLatex = latex;
+      setTexDownload(latex, filename);
+      showResultNote(notes, warn);
+      hideLoading();
+      setLoading(false);
+      showFallbackUI(filename, form, errors && errors.length ? errors : ['Online kompajler nije vratio PDF.']);
+      showStatus('error', 'PDF kompajliranje nije uspjelo, ali .tex, Overleaf i HTML pregled su spremni ispod.');
+    };
+
+    if (mode === 'banka') {
+      const latex = buildBankaLatex(tests[0], form, { level: 0 });
+      setLoadingPct(66, 'Kompajliranje PDF-a...');
+      let blob;
+      try {
+        blob = await compileLatex(latex);
+      } catch (err) {
+        console.error(err);
+        const errs = (err && err.compileErrors) ? err.compileErrors : [(err && err.message) ? err.message : String(err)];
+        finishFallback(latex, errs);
+        return;
+      }
+      let info = null;
+      try { info = await inspectPdf(blob, { mode: 'banka' }); } catch (err) { console.error(err); info = null; }
+      generatedLatex = latex;
+      setTexDownload(latex, filename);
+      setLoadingPct(96, 'Priprema pregleda...');
+      showPDF(blob, filename, form, info, notes, warn);
+      return;
+    }
+
     const wantedPages = form.pageMode === 2 ? 2 : 1;
-    const splitAt = form.pageMode === 2 ? computeTestSplit(blocks) : null;
-
+    const splits = tests.map((t) => form.pageMode === 2 ? computeTestSplit(groupTestBlocks(t)) : null);
     let result = null;
     let bestOverflow = null;
     let lastLatex = '';
     let lastErrors = [];
 
     for (let level = 0; level < TEST_LEVELS.length; level++) {
-      const latex = buildTestLatex(test, form, { level, splitAtItem: splitAt, includeSolutions: form.includeSolutions });
+      const latex = groupCount > 1
+        ? buildGroupsLatex(tests, form, { level, splitAtItems: splits, includeSolutions: form.includeSolutions })
+        : buildTestLatex(tests[0], form, { level, splitAtItem: splits[0], includeSolutions: form.includeSolutions });
       lastLatex = latex;
-      setLoadingPct(62 + level * 7, level === 0
-        ? 'Kompajliranje PDF-a (nivo rasporeda 1/' + TEST_LEVELS.length + ')...'
-        : 'Prilagođavam raspored da stane u ' + wantedPages + ' ' + stranaWord(wantedPages) + ' (nivo ' + (level + 1) + '/' + TEST_LEVELS.length + ')...');
+      if (groupCount > 1) {
+        setLoadingPct(62 + level * 7, level === 0
+          ? 'Kompajliranje PDF-a za ' + groupCount + ' grupe (nivo rasporeda 1/' + TEST_LEVELS.length + ')...'
+          : 'Prilagođavam raspored da testovi za sve grupe stanu u ' + wantedPages + ' ' + stranaWord(wantedPages) + ' (nivo ' + (level + 1) + '/' + TEST_LEVELS.length + ')...');
+      } else {
+        setLoadingPct(62 + level * 7, level === 0
+          ? 'Kompajliranje PDF-a (nivo rasporeda 1/' + TEST_LEVELS.length + ')...'
+          : 'Prilagođavam raspored da stane u ' + wantedPages + ' ' + stranaWord(wantedPages) + ' (nivo ' + (level + 1) + '/' + TEST_LEVELS.length + ')...');
+      }
       let blob;
       try {
         blob = await compileLatex(latex);
@@ -1903,26 +2373,35 @@ async function generateTest() {
         break;
       }
       let info = null;
-      try { info = await inspectPdf(blob); } catch (err) { console.error(err); info = null; }
-      const cand = { blob, info, latex, level };
-      const testPages = info ? info.testPages : Infinity;
-      if (testPages <= wantedPages) {
-        result = cand;
-        break;
+      try {
+        info = await inspectPdf(blob, groupCount > 1 ? { groupLabels } : undefined);
+      } catch (err) {
+        console.error(err);
+        info = null;
       }
-      if (!bestOverflow || testPages < (bestOverflow.info ? bestOverflow.info.testPages : Infinity)) bestOverflow = cand;
+      let metric = Infinity;
+      let fits = false;
+      if (groupCount > 1) {
+        if (info && Array.isArray(info.groups) && info.groups.length) {
+          metric = info.groups.reduce((m, g) => Math.max(m, g.testPages || 0), 0);
+          fits = info.groups.every((g) => (g.testPages || 0) >= 1 && g.testPages <= wantedPages);
+        }
+      } else {
+        metric = info ? info.testPages : Infinity;
+        fits = metric <= wantedPages;
+      }
+      const cand = { blob, info, latex, level, metric };
+      if (fits) { result = cand; break; }
+      if (!bestOverflow || metric < bestOverflow.metric) bestOverflow = cand;
       if (level === TEST_LEVELS.length - 1) result = bestOverflow;
     }
     if (!result) result = bestOverflow;
 
     if (!result) {
-      generatedLatex = lastLatex || buildTestLatex(test, form, { level: 0, splitAtItem: splitAt, includeSolutions: form.includeSolutions });
-      setTexDownload(generatedLatex, filename);
-      showResultNote(notes, warn);
-      hideLoading();
-      setLoading(false);
-      showFallbackUI(filename, form, lastErrors.length ? lastErrors : ['Online kompajler nije vratio PDF.']);
-      showStatus('error', 'PDF kompajliranje nije uspjelo, ali .tex, Overleaf i HTML pregled su spremni ispod.');
+      const latex = lastLatex || (groupCount > 1
+        ? buildGroupsLatex(tests, form, { level: 0, splitAtItems: splits, includeSolutions: form.includeSolutions })
+        : buildTestLatex(tests[0], form, { level: 0, splitAtItem: splits[0], includeSolutions: form.includeSolutions }));
+      finishFallback(latex, lastErrors);
       return;
     }
 
@@ -1930,12 +2409,32 @@ async function generateTest() {
     setTexDownload(result.latex, filename);
 
     const info = result.info;
-    if (info && info.testPages > wantedPages) {
-      warn = true;
-      notes.push('Test zauzima ' + info.testPages + ' ' + stranaWord(info.testPages) + ' umjesto ' + wantedPages + ' (' +
-        (wantedPages === 1 ? 'prednja strana' : 'prednje i zadnje strane') + '), čak i uz najveće zbijanje rasporeda. Smanji broj ili obim pitanja za savršeno uklapanje.');
+    if (info) {
+      if (groupCount > 1 && Array.isArray(info.groups) && info.groups.length) {
+        const bad = info.groups.filter((g) => g.testPages > wantedPages);
+        const missing = info.groups.filter((g) => !g.testPages);
+        if (missing.length) {
+          warn = true;
+          notes.push('Nije bilo moguće provjeriti broj strana za sve grupe u PDF pregledu; provjeri PDF vizualno.');
+        }
+        if (bad.length) {
+          warn = true;
+          bad.forEach((g) => {
+            notes.push('Grupa ' + g.label + ': test zauzima ' + g.testPages + ' ' + stranaWord(g.testPages) + ' umjesto ' + wantedPages + ' (' +
+              (wantedPages === 1 ? 'prednja strana' : 'prednje i zadnje strane') + '), čak i uz najveće zbijanje rasporeda. Smanji broj ili obim pitanja za savršeno uklapanje.');
+          });
+        } else if (!missing.length && result.level > 0) {
+          notes.push('Raspored je automatski prilagođen (nivo ' + (result.level + 1) + ' od ' + TEST_LEVELS.length + ') da bi svi testovi stali u ' + wantedPages + ' ' + stranaWord(wantedPages) + ' po grupi.');
+        }
+      } else if (info.testPages > wantedPages) {
+        warn = true;
+        notes.push('Test zauzima ' + info.testPages + ' ' + stranaWord(info.testPages) + ' umjesto ' + wantedPages + ' (' +
+          (wantedPages === 1 ? 'prednja strana' : 'prednje i zadnje strane') + '), čak i uz najveće zbijanje rasporeda. Smanji broj ili obim pitanja za savršeno uklapanje.');
+      } else if (result.level > 0) {
+        notes.push('Raspored je automatski prilagođen (nivo ' + (result.level + 1) + ' od ' + TEST_LEVELS.length + ') da bi test stao u ' + wantedPages + ' ' + stranaWord(wantedPages) + '.');
+      }
     } else if (result.level > 0) {
-      notes.push('Raspored je automatski prilagođen (nivo ' + (result.level + 1) + ' od ' + TEST_LEVELS.length + ') da bi test stao u ' + wantedPages + ' ' + stranaWord(wantedPages) + '.');
+      notes.push('Raspored je automatski prilagođen (nivo ' + (result.level + 1) + ' od ' + TEST_LEVELS.length + ').');
     }
 
     showPDF(result.blob, filename, form, info, notes, warn);
@@ -2098,6 +2597,18 @@ function bindEvents() {
       updateSummary();
     });
   });
+  document.querySelectorAll('input[name="docMode"]').forEach((radio) => {
+    radio.addEventListener('change', () => {
+      syncDocModeUI();
+      updateSummary();
+    });
+  });
+  document.querySelectorAll('input[name="groupMode"]').forEach((radio) => {
+    radio.addEventListener('change', () => {
+      updateGroupCards();
+      updateSummary();
+    });
+  });
   $('includeSolutions').addEventListener('change', updateSummary);
 }
 
@@ -2115,6 +2626,7 @@ function initApp() {
 
   renderTypeRows();
   updatePageCards();
+  syncDocModeUI();
   bindEvents();
   bindTypeEvents();
   bindSourceEvents();

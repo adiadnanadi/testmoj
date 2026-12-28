@@ -493,6 +493,15 @@ textarea{resize:vertical;min-height:100px;line-height:1.6}
 .source-meta.wait{color:var(--blue-mid)}
 .source-meta.warn{color:#7a5008}
 
+/* ===== Vrsta dokumenta (test / banka pitanja) ===== */
+.doc-mode-section{margin-bottom:26px;padding-bottom:24px;border-bottom:1.5px solid var(--border)}
+.doc-mode-opts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.doc-mode-opts .opt-card{padding:13px 16px}
+.bank-mode-note{display:none;margin-top:10px;padding:10px 13px;border-left:4px solid var(--green);
+  border-radius:0 4px 4px 0;background:rgba(26,107,58,.07);font-family:'DM Mono',monospace;
+  font-size:9.5px;line-height:1.65;color:#1a5b37}
+.doc-banka .points-field{display:none}
+
 /* ===== Tipovi pitanja ===== */
 .type-list{display:flex;flex-direction:column;gap:10px;margin-bottom:24px}
 .type-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;
@@ -516,8 +525,15 @@ textarea{resize:vertical;min-height:100px;line-height:1.6}
   font-weight:500;background:#fffdf8}
 .num-input:disabled{opacity:.45;cursor:not-allowed;background:var(--cream)}
 
-/* ===== Opcije testa (strane + rješenja) ===== */
-.test-options{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-bottom:18px}
+/* ===== Opcije testa (strane + grupe + rješenja) ===== */
+.test-options{display:grid;grid-template-columns:1fr 1fr;grid-template-areas:"page sol" "groups groups";
+  gap:20px 22px;margin-bottom:18px;align-items:start}
+.test-options .opt-block:first-child{grid-area:page}
+.test-options .sol-block{grid-area:sol}
+#groupsBlock{grid-area:groups}
+.group-opts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.opt-hint{font-family:'DM Mono',monospace;font-size:9px;line-height:1.55;
+  color:rgba(15,15,20,.52);margin-top:7px}
 .opt-label{font-family:'DM Mono',monospace;font-size:11px;letter-spacing:1px;color:var(--blue);
   font-weight:500;margin-bottom:8px}
 .page-opts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -636,14 +652,29 @@ textarea{resize:vertical;min-height:100px;line-height:1.6}
   text-align:center}
 .tp-points-table tfoot td{background:#faf7f0}
 
+/* ===== Grupe i banka pitanja u HTML pregledu ===== */
+.tp-group-sep{height:2px;background:linear-gradient(90deg,transparent,rgba(0,58,112,.35),transparent);
+  margin:30px 0 24px}
+.tp-group-badge{display:inline-block;font-family:'DM Mono',monospace;font-size:11px;font-weight:500;
+  letter-spacing:2px;color:#fff;background:var(--blue);border-radius:3px;padding:4px 12px;
+  margin-bottom:8px}
+.tp-doc-kicker{font-family:'DM Mono',monospace;font-size:10px;letter-spacing:3px;
+  text-transform:uppercase;color:var(--gold);margin-bottom:8px}
+.tp-head-banka .tp-title{margin-bottom:8px}
+.tp-banka-uputa{display:flex;flex-direction:column;gap:5px}
+.tp-banka-hint{font-family:'DM Mono',monospace;font-size:10px;line-height:1.55;color:var(--blue)}
+.tp-solutions-banka{border-top-color:var(--blue)}
+
 @media(max-width:760px){
-  .test-options{grid-template-columns:1fr}
+  .test-options{grid-template-columns:1fr;grid-template-areas:"page" "groups" "sol"}
   .type-row{grid-template-columns:auto minmax(0,1fr);align-items:flex-start}
   .type-nums{grid-column:1 / -1;padding-left:32px;justify-content:flex-start}
   .num-field{align-items:flex-start}
   .num-field label{text-align:left}
 }
 @media(max-width:640px){
+  .doc-mode-opts{grid-template-columns:1fr}
+  .group-opts{grid-template-columns:1fr}
   .prep-preview h2.tp-title{font-size:1.45rem}
   .tp-info{grid-template-columns:1fr}
   .tp-opts{grid-template-columns:1fr}
