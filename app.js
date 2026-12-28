@@ -1581,8 +1581,7 @@ function previewItemHtml(q) {
       return '<div class="tp-qtext">' + previewRichHtml(q.tekst) + '</div><div class="tp-lines"><span></span><span></span></div>';
     case 'racunski':
       return '<div class="tp-qtext">' + previewRichHtml(q.tekst) + '</div>' +
-        '<div class="tp-lines"><span></span><span></span><span></span></div>' +
-        '<div class="tp-answerline"><b>Odgovor:</b> <span class="tp-ans-blank"></span></div>';
+        '<div class="tp-lines"><span></span><span></span><span></span></div>';
     default:
       return '<div class="tp-qtext">' + previewRichHtml(q.tekst || '') + '</div>';
   }

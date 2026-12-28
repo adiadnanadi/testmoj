@@ -1029,8 +1029,7 @@ function texItemPuni(q, L) {
 
 function texItemRacunski(q, L) {
   return String.raw`\item ${texText(q.tekst)}` + '\n'
-    + String.raw`\par\vspace{${L.ansR}cm}` + '\n'
-    + String.raw`\noindent\hfill\textbf{Odgovor:}\ \underline{\hspace{4cm}}`;
+    + String.raw`\par\vspace{${L.ansR}cm}`;
 }
 
 function texItem(q, L) {

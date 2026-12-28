@@ -623,9 +623,6 @@ textarea{resize:vertical;min-height:100px;line-height:1.6}
   flex-shrink:0}
 .tp-lines{display:flex;flex-direction:column;gap:14px;margin:8px 0 4px}
 .tp-lines span{border-bottom:1px solid rgba(15,15,20,.3);height:1px}
-.tp-answerline{display:flex;align-items:flex-end;gap:8px;margin-top:6px;font-size:13px}
-.tp-answerline b{color:var(--blue)}
-.tp-ans-blank{flex:1;border-bottom:1px solid rgba(15,15,20,.4);height:15px}
 
 .tp-solutions{margin-top:34px;border-top:2px solid var(--blue);padding-top:18px;text-align:left}
 .prep-preview .tp-sol-heading{display:block;font-family:'Playfair Display',serif;font-size:1.5rem;
