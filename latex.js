@@ -763,10 +763,517 @@ function renderMathHtml(input) {
 
 
 /* ==========================================================================
+   Sheme / crteži: strukturirani JSON → geometrija, SVG (pregled) i TikZ (PDF)
+   ========================================================================== */
+
+const SHEMA_LINE_H = 0.32;
+const SHEMA_FONT_UNITS = 0.34;
+
+function shemaNum(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function shemaCompGeom(el) {
+  let x1, y1, x2, y2;
+  if (Array.isArray(el.od) && Array.isArray(el.do)) {
+    x1 = shemaNum(el.od[0]); y1 = shemaNum(el.od[1]);
+    x2 = shemaNum(el.do[0]); y2 = shemaNum(el.do[1]);
+  } else {
+    x1 = shemaNum(el.x1); y1 = shemaNum(el.y1);
+    x2 = shemaNum(el.x2); y2 = shemaNum(el.y2);
+  }
+  const dx = x2 - x1, dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 0.001;
+  return {
+    x1: x1, y1: y1, x2: x2, y2: y2, dx: dx, dy: dy, len: len,
+    ux: dx / len, uy: dy / len,
+    mx: (x1 + x2) / 2, my: (y1 + y2) / 2,
+    horizontal: Math.abs(dx) >= Math.abs(dy)
+  };
+}
+
+function shemaCrossHalf(el) {
+  switch (el.tip) {
+    case 'C': return 0.30;
+    case 'V': case 'I': return 0.34;
+    case 'D': return 0.26;
+    case 'S': return 0.26;
+    default: return 0.20;
+  }
+}
+
+function shemaLabelLines(el) {
+  return [el.oznaka, el.vrijednost].filter(Boolean);
+}
+
+function shemaLabelWidth(text) {
+  return Math.max(0.30, String(text || '').length * 0.17 + 0.12);
+}
+
+function shemaLabelLayout(el) {
+  const lines = shemaLabelLines(el);
+  if (!lines.length) return null;
+  const g = shemaCompGeom(el);
+  const cross = shemaCrossHalf(el);
+  if (g.horizontal) {
+    const baseY = g.my + cross + 0.16;
+    const items = lines.map((text, i) => ({
+      text: text,
+      x: g.mx,
+      y: baseY + (lines.length - 1 - i) * SHEMA_LINE_H,
+      anchor: 'middle'
+    }));
+    return { mode: 'above', items: items };
+  }
+  const x = g.mx + cross + 0.14;
+  const items = lines.map((text, i) => ({
+    text: text,
+    x: x,
+    y: g.my + ((lines.length - 1) / 2 - i) * SHEMA_LINE_H - 0.10,
+    anchor: 'start'
+  }));
+  return { mode: 'right', items: items };
+}
+
+function shemaBBox(shema) {
+  if (!shema || !Array.isArray(shema.elementi) || !shema.elementi.length) return null;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const add = (x, y, pad) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const p = pad || 0;
+    if (x - p < minX) minX = x - p;
+    if (x + p > maxX) maxX = x + p;
+    if (y - p < minY) minY = y - p;
+    if (y + p > maxY) maxY = y + p;
+  };
+  (shema.zice || []).forEach((pts) => (pts || []).forEach((p) => add(p[0], p[1], 0.04)));
+  (shema.tacke || []).forEach((p) => add(p[0], p[1], 0.12));
+  (shema.tekst || []).forEach((t) => {
+    const w = shemaLabelWidth(t.t);
+    const a = t.anchor || 'c';
+    if (a === 'w') { add(t.x, t.y, 0.28); add(t.x + w, t.y, 0.28); }
+    else if (a === 'e') { add(t.x, t.y, 0.28); add(t.x - w, t.y, 0.28); }
+    else { add(t.x - w / 2, t.y, 0.28); add(t.x + w / 2, t.y, 0.28); }
+  });
+  (shema.elementi || []).forEach((el) => {
+    if (!el) return;
+    if (el.tip === 'opamp') {
+      add(el.x, el.y - 1, 0.04);
+      add(el.x, el.y + 1, 0.04);
+      add(el.x + 3, el.y, 0.04);
+      return;
+    }
+    if (el.tip === 'ground') {
+      add(el.x - 0.52, el.y - 0.90, 0.04);
+      add(el.x + 0.52, el.y, 0.04);
+      return;
+    }
+    if (el.tip === 'terminal') {
+      add(el.x, el.y, 0.14);
+      if (el.oznaka) {
+        const w = shemaLabelWidth(el.oznaka);
+        add(el.x - w / 2, el.y + 0.16, 0);
+        add(el.x + w / 2, el.y + 0.52, 0);
+      }
+      return;
+    }
+    if (el.tip === 'dot') { add(el.x, el.y, 0.12); return; }
+    const g = shemaCompGeom(el);
+    const cross = shemaCrossHalf(el);
+    add(g.x1, g.y1, 0.05);
+    add(g.x2, g.y2, 0.05);
+    add(g.mx - cross, g.my - cross, 0);
+    add(g.mx + cross, g.my + cross, 0);
+    const ll = shemaLabelLayout(el);
+    if (ll) {
+      ll.items.forEach((it) => {
+        const w = shemaLabelWidth(it.text);
+        if (it.anchor === 'start') {
+          add(it.x, it.y - 0.10, 0);
+          add(it.x + w, it.y + 0.34, 0);
+        } else {
+          add(it.x - w / 2, it.y - 0.10, 0);
+          add(it.x + w / 2, it.y + 0.34, 0);
+        }
+      });
+    }
+  });
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) return null;
+  const pad = 0.28;
+  minX -= pad; minY -= pad; maxX += pad; maxY += pad;
+  return { minX: minX, minY: minY, maxX: maxX, maxY: maxY, w: maxX - minX, h: maxY - minY };
+}
+
+const SHEMA_SUB_MAP = {
+  '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+  '+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎',
+  'a': 'ₐ', 'e': 'ₑ', 'h': 'ₕ', 'i': 'ᵢ', 'j': 'ⱼ', 'k': 'ₖ', 'l': 'ₗ', 'm': 'ₘ', 'n': 'ₙ',
+  'o': 'ₒ', 'p': 'ₚ', 'r': 'ᵣ', 's': 'ₛ', 't': 'ₜ', 'u': 'ᵤ', 'v': 'ᵥ', 'x': 'ₓ'
+};
+
+const SHEMA_SUP_MAP = {
+  '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+  '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾', 'n': 'ⁿ', 'i': 'ⁱ'
+};
+
+function shemaSubSupPlain(s) {
+  const mapRun = (a, b, map, mark) => {
+    const t = a || b;
+    let out = '';
+    for (const c of t) {
+      if (!Object.prototype.hasOwnProperty.call(map, c)) return mark + '(' + t + ')';
+      out += map[c];
+    }
+    return out;
+  };
+  return String(s || '')
+    .replace(/_\{([^{}]+)\}|_([0-9A-Za-z+\-=()])/g, (m, a, b) => mapRun(a, b, SHEMA_SUB_MAP, '_'))
+    .replace(/\^\{([^{}]+)\}|\^([0-9A-Za-z+\-=()])/g, (m, a, b) => mapRun(a, b, SHEMA_SUP_MAP, '^'));
+}
+
+function shemaMathToPlain(expr) {
+  let s = String(expr || '');
+  s = s.replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '($1)/($2)');
+  s = s.replace(/\\sqrt\s*\{([^{}]*)\}/g, '√($1)');
+  s = s.replace(/\\(?:text|textrm|mathrm|mathbf|mathit|textbf|textit|operatorname)\s*\{([^{}]*)\}/g, '$1');
+  s = s.replace(/\\([A-Za-z]+)/g, (m, cmd) => (Object.prototype.hasOwnProperty.call(MATH_SYMBOLS, cmd) ? MATH_SYMBOLS[cmd] : ''));
+  s = s.replace(/\\([{}%, ])/g, '$1');
+  return shemaSubSupPlain(s);
+}
+
+function shemaPlainText(input) {
+  const s = normalizeMathDelimiters(String(input == null ? '' : input));
+  const parts = splitInlineMath(s);
+  let out = '';
+  parts.forEach((p) => {
+    if (p.type === 'math') out += shemaMathToPlain(p.value);
+    else out += cleanTextOutsideMath(p.value);
+  });
+  return shemaSubSupPlain(out).replace(/\s+/g, ' ').trim();
+}
+
+function shemaSvgHtml(shema) {
+  const bb = shemaBBox(shema);
+  if (!bb) return '';
+  const fmt = (n) => {
+    const v = Math.round(n * 1000) / 1000;
+    if (!Number.isFinite(v) || v === 0) return '0';
+    return String(v);
+  };
+  const X = (x) => x - bb.minX;
+  const Y = (y) => bb.maxY - y;
+  const xy = (x, y) => fmt(X(x)) + ',' + fmt(Y(y));
+  const pstr = (p) => fmt(X(p[0])) + ' ' + fmt(Y(p[1]));
+  const line = (x1, y1, x2, y2, extra) => '<line x1="' + fmt(X(x1)) + '" y1="' + fmt(Y(y1)) + '" x2="' + fmt(X(x2)) + '" y2="' + fmt(Y(y2)) + '"' + (extra || '') + '/>';
+  const polyline = (pts, extra) => '<polyline points="' + pts.map((p) => xy(p[0], p[1])).join(' ') + '"' + (extra || '') + '/>';
+  const polygon = (pts, extra) => '<polygon points="' + pts.map((p) => xy(p[0], p[1])).join(' ') + '"' + (extra || '') + '/>';
+  const circle = (cx, cy, r, extra) => '<circle cx="' + fmt(X(cx)) + '" cy="' + fmt(Y(cy)) + '" r="' + fmt(r) + '"' + (extra || '') + '/>';
+
+  const scalePx = Math.min(440 / bb.w, 220 / bb.h);
+  const wpx = Math.max(120, Math.round(bb.w * scalePx));
+  const hpx = Math.max(60, Math.round(bb.h * scalePx));
+  const strokeW = Math.max(0.045, Math.min(0.11, bb.w * 0.0038));
+
+  const shapes = [];
+  const texts = [];
+  const textNode = (text, x, y, anchor) => {
+    const a = anchor === 'start' ? 'start' : (anchor === 'end' ? 'end' : 'middle');
+    texts.push('<text x="' + fmt(X(x)) + '" y="' + fmt(Y(y)) + '" text-anchor="' + a + '">' + escapeHtml(shemaPlainText(text)) + '</text>');
+  };
+
+  (shema.zice || []).forEach((pts) => {
+    if (!pts || pts.length < 2) return;
+    shapes.push(polyline(pts));
+  });
+
+  (shema.elementi || []).forEach((el) => {
+    if (!el) return;
+    if (el.tip === 'opamp') {
+      const x = el.x, y = el.y;
+      shapes.push(polygon([[x, y + 1], [x, y - 1], [x + 3, y]], ' fill="#fff"'));
+      shapes.push(line(x + 0.38, y + 0.6, x + 0.60, y + 0.6));
+      shapes.push(line(x + 0.38, y - 0.6, x + 0.60, y - 0.6));
+      shapes.push(line(x + 0.49, y - 0.48, x + 0.49, y - 0.72));
+      if (el.oznaka) textNode(el.oznaka, x + 1.12, y - 0.11, 'middle');
+      return;
+    }
+    if (el.tip === 'ground') {
+      const x = el.x, y = el.y;
+      shapes.push(line(x, y, x, y - 0.42));
+      shapes.push(line(x - 0.50, y - 0.42, x + 0.50, y - 0.42));
+      shapes.push(line(x - 0.32, y - 0.60, x + 0.32, y - 0.60));
+      shapes.push(line(x - 0.15, y - 0.78, x + 0.15, y - 0.78));
+      return;
+    }
+    if (el.tip === 'terminal') {
+      shapes.push(circle(el.x, el.y, 0.10, ' fill="#fff"'));
+      if (el.oznaka) textNode(el.oznaka, el.x, el.y + 0.16, 'middle');
+      return;
+    }
+    if (el.tip === 'dot') {
+      shapes.push(circle(el.x, el.y, 0.065, ' fill="#1e2a36" stroke="none"'));
+      return;
+    }
+
+    const g = shemaCompGeom(el);
+    const uvp = (u, v) => [g.x1 + u * g.ux - v * g.uy, g.y1 + u * g.uy + v * g.ux];
+    const luv = (u1, v1, u2, v2, extra) => {
+      const a = uvp(u1, v1), b = uvp(u2, v2);
+      shapes.push(line(a[0], a[1], b[0], b[1], extra));
+    };
+    const circUV = (u, v, r, extra) => {
+      const p = uvp(u, v);
+      shapes.push(circle(p[0], p[1], r, extra));
+    };
+
+    if (el.tip === 'R' || el.tip === 'L') {
+      const bl = Math.min(1.25, g.len * 0.68);
+      const lead = Math.max(0, (g.len - bl) / 2);
+      luv(0, 0, lead, 0);
+      luv(lead + bl, 0, g.len, 0);
+      if (el.tip === 'R') {
+        shapes.push(polygon([uvp(lead, -0.16), uvp(lead + bl, -0.16), uvp(lead + bl, 0.16), uvp(lead, 0.16)], ' fill="#fff"'));
+      } else {
+        const loops = 4;
+        const w = bl / loops;
+        let d = 'M ' + pstr(uvp(lead, 0));
+        for (let i = 0; i < loops; i++) {
+          const x0 = lead + i * w;
+          const x1 = x0 + w;
+          const c1 = uvp(x0 + w * 0.05, 0.40);
+          const c2 = uvp(x1 - w * 0.05, 0.40);
+          const e = uvp(x1, 0);
+          d += ' C ' + pstr(c1) + ' ' + pstr(c2) + ' ' + pstr(e);
+        }
+        shapes.push('<path d="' + d + '"/>');
+      }
+    } else if (el.tip === 'C') {
+      const c = g.len / 2;
+      const gap = 0.08;
+      const ph = 0.27;
+      luv(0, 0, c - gap, 0);
+      luv(c + gap, 0, g.len, 0);
+      luv(c - gap, -ph, c - gap, ph);
+      luv(c + gap, -ph, c + gap, ph);
+    } else if (el.tip === 'V' || el.tip === 'I') {
+      const c = g.len / 2;
+      const r = Math.min(0.30, g.len * 0.33);
+      const k = r / 0.30;
+      luv(0, 0, c - r, 0);
+      luv(c + r, 0, g.len, 0);
+      circUV(c, 0, r, ' fill="#fff"');
+      if (el.tip === 'V') {
+        const plusU = c - 0.12 * k;
+        luv(plusU - 0.07 * k, 0, plusU + 0.07 * k, 0);
+        luv(plusU, -0.07 * k, plusU, 0.07 * k);
+        const minusU = c + 0.12 * k;
+        luv(minusU - 0.07 * k, 0, minusU + 0.07 * k, 0);
+      } else {
+        luv(c - 0.14 * k, 0, c + 0.10 * k, 0);
+        shapes.push(polygon([uvp(c + 0.15 * k, 0), uvp(c + 0.03 * k, 0.09 * k), uvp(c + 0.03 * k, -0.09 * k)], ' fill="#1e2a36" stroke="none"'));
+      }
+    } else if (el.tip === 'D') {
+      const c = g.len / 2;
+      const hw = 0.23, hh = 0.22;
+      luv(0, 0, c - hw, 0);
+      luv(c + hw, 0, g.len, 0);
+      shapes.push(polygon([uvp(c - hw, -hh), uvp(c - hw, hh), uvp(c + hw, 0)], ' fill="#fff"'));
+      luv(c + hw, -hh, c + hw, hh);
+    } else if (el.tip === 'S') {
+      const c = g.len / 2;
+      const hw = 0.25;
+      luv(0, 0, c - hw, 0);
+      luv(c + hw, 0, g.len, 0);
+      luv(c - hw, 0, c + 0.16, 0.28);
+      circUV(c + hw, 0, 0.035, ' fill="#fff"');
+    }
+
+    const ll = shemaLabelLayout(el);
+    if (ll) ll.items.forEach((it) => textNode(it.text, it.x, it.y, it.anchor));
+  });
+
+  (shema.tacke || []).forEach((p) => {
+    shapes.push(circle(p[0], p[1], 0.065, ' fill="#1e2a36" stroke="none"'));
+  });
+
+  (shema.tekst || []).forEach((t) => {
+    const a = t.anchor || 'c';
+    let by = t.y - 0.11;
+    if (a === 'n') by = t.y - 0.28;
+    else if (a === 's') by = t.y + 0.02;
+    const ha = a === 'w' ? 'start' : (a === 'e' ? 'end' : 'middle');
+    textNode(t.t, t.x, by, ha);
+  });
+
+  const svg = '<svg class="tp-shema-svg" xmlns="http://www.w3.org/2000/svg" width="' + wpx + '" height="' + hpx +
+    '" viewBox="0 0 ' + fmt(bb.w) + ' ' + fmt(bb.h) + '" role="img" aria-label="' + escapeHtml(shemaPlainText(shema.opis || 'Shema')) + '">' +
+    '<g fill="none" stroke="#1e2a36" stroke-width="' + fmt(strokeW) + '" stroke-linecap="round" stroke-linejoin="round">' +
+    shapes.join('') + '</g>' +
+    '<g fill="#1e2a36" stroke="none" font-family="Lora, Georgia, \'Times New Roman\', serif" font-size="' + SHEMA_FONT_UNITS + '">' +
+    texts.join('') + '</g></svg>';
+  const cap = shema.opis ? '<figcaption>' + (typeof previewRichHtml === 'function' ? previewRichHtml(shema.opis) : escapeHtml(shema.opis)) + '</figcaption>' : '';
+  return '<figure class="tp-shema">' + svg + cap + '</figure>';
+}
+
+function texShema(shema, L) {
+  const bb = shemaBBox(shema);
+  if (!bb) return '';
+  L = L || TEST_LEVELS[0];
+  const marginCm = parseFloat(L.margin) || 1.5;
+  const maxW = Math.max(8, 21 - 2 * marginCm - 0.3);
+  const maxH = Number(L.diagMaxH) || 4.8;
+  const unit = Math.min(0.8, maxW / bb.w, maxH / bb.h);
+  const fmtN = (n, digits) => {
+    const p = Math.pow(10, digits == null ? 2 : digits);
+    const v = Math.round(n * p) / p;
+    return String(Object.is(v, -0) ? 0 : v);
+  };
+  const tx = (x) => x - bb.minX;
+  const ty = (y) => y - bb.minY;
+  const P = (x, y) => '(' + fmtN(tx(x), 2) + ',' + fmtN(ty(y), 2) + ')';
+  const out = [];
+  out.push(String.raw`\par\vspace{2pt}\noindent\begin{minipage}{\linewidth}\centering`);
+  out.push('\\begin{tikzpicture}[x=' + fmtN(unit, 3) + 'cm,y=' + fmtN(unit, 3) + 'cm,line width=0.55pt,line cap=round,line join=round]');
+
+  (shema.zice || []).forEach((pts) => {
+    if (!pts || pts.length < 2) return;
+    out.push('\\draw ' + pts.map((p) => P(p[0], p[1])).join(' -- ') + ';');
+  });
+
+  (shema.elementi || []).forEach((el) => {
+    if (!el) return;
+    if (el.tip === 'opamp') {
+      const x = el.x, y = el.y;
+      out.push('\\draw[fill=white] ' + P(x, y + 1) + ' -- ' + P(x, y - 1) + ' -- ' + P(x + 3, y) + ' -- cycle;');
+      out.push('\\draw ' + P(x + 0.38, y + 0.6) + ' -- ' + P(x + 0.60, y + 0.6) + ';');
+      out.push('\\draw ' + P(x + 0.38, y - 0.6) + ' -- ' + P(x + 0.60, y - 0.6) + ';');
+      out.push('\\draw ' + P(x + 0.49, y - 0.48) + ' -- ' + P(x + 0.49, y - 0.72) + ';');
+      if (el.oznaka) {
+        out.push('\\node[font=\\scriptsize\\bfseries,inner sep=0pt] at ' + P(x + 1.12, y) + ' {' + texText(el.oznaka) + '};');
+      }
+      return;
+    }
+    if (el.tip === 'ground') {
+      const x = el.x, y = el.y;
+      out.push('\\draw ' + P(x, y) + ' -- ' + P(x, y - 0.42) + ';');
+      out.push('\\draw ' + P(x - 0.50, y - 0.42) + ' -- ' + P(x + 0.50, y - 0.42) + ';');
+      out.push('\\draw ' + P(x - 0.32, y - 0.60) + ' -- ' + P(x + 0.32, y - 0.60) + ';');
+      out.push('\\draw ' + P(x - 0.15, y - 0.78) + ' -- ' + P(x + 0.15, y - 0.78) + ';');
+      return;
+    }
+    if (el.tip === 'terminal') {
+      const r = fmtN(0.10 * unit, 3);
+      out.push('\\draw[fill=white] ' + P(el.x, el.y) + ' circle (' + r + 'cm);');
+      if (el.oznaka) {
+        out.push('\\node[anchor=south,align=center,font=\\scriptsize,inner sep=0pt] at ' + P(el.x, el.y + 0.12) + ' {' + texText(el.oznaka) + '};');
+      }
+      return;
+    }
+    if (el.tip === 'dot') {
+      const r = fmtN(0.065 * unit, 3);
+      out.push('\\fill ' + P(el.x, el.y) + ' circle (' + r + 'cm);');
+      return;
+    }
+
+    const g = shemaCompGeom(el);
+    const ang = Math.atan2(g.dy, g.dx) * 180 / Math.PI;
+    const n = (v) => fmtN(v, 2);
+    const lp = (u, v) => '(' + n(u) + ',' + n(v) + ')';
+    out.push('\\begin{scope}[shift={' + P(g.x1, g.y1) + '},rotate=' + fmtN(ang, 1) + ']');
+
+    if (el.tip === 'R' || el.tip === 'L') {
+      const bl = Math.min(1.25, g.len * 0.68);
+      const lead = Math.max(0, (g.len - bl) / 2);
+      out.push('\\draw (0,0) -- ' + lp(lead, 0) + ';');
+      if (el.tip === 'R') {
+        out.push('\\draw[fill=white] ' + lp(lead, -0.16) + ' rectangle ' + lp(lead + bl, 0.16) + ';');
+      } else {
+        const loops = 4, w = bl / loops;
+        let d = lp(lead, 0);
+        for (let i = 0; i < loops; i++) {
+          const x0 = lead + i * w;
+          const x1 = x0 + w;
+          d += ' .. controls ' + lp(x0 + w * 0.05, 0.40) + ' and ' + lp(x1 - w * 0.05, 0.40) + ' .. ' + lp(x1, 0);
+        }
+        out.push('\\draw ' + d + ';');
+      }
+      out.push('\\draw ' + lp(lead + bl, 0) + ' -- ' + lp(g.len, 0) + ';');
+    } else if (el.tip === 'C') {
+      const c = g.len / 2;
+      const gap = 0.08;
+      const ph = 0.27;
+      out.push('\\draw (0,0) -- ' + lp(c - gap, 0) + ';');
+      out.push('\\draw ' + lp(c + gap, 0) + ' -- ' + lp(g.len, 0) + ';');
+      out.push('\\draw ' + lp(c - gap, -ph) + ' -- ' + lp(c - gap, ph) + ';');
+      out.push('\\draw ' + lp(c + gap, -ph) + ' -- ' + lp(c + gap, ph) + ';');
+    } else if (el.tip === 'V' || el.tip === 'I') {
+      const c = g.len / 2;
+      const r = Math.min(0.30, g.len * 0.33);
+      const k = r / 0.30;
+      out.push('\\draw (0,0) -- ' + lp(c - r, 0) + ';');
+      out.push('\\draw ' + lp(c + r, 0) + ' -- ' + lp(g.len, 0) + ';');
+      out.push('\\draw[fill=white] ' + lp(c, 0) + ' circle (' + fmtN(r * unit, 3) + 'cm);');
+      if (el.tip === 'V') {
+        const plusU = c - 0.12 * k;
+        out.push('\\draw ' + lp(plusU - 0.07 * k, 0) + ' -- ' + lp(plusU + 0.07 * k, 0) + ';');
+        out.push('\\draw ' + lp(plusU, -0.07 * k) + ' -- ' + lp(plusU, 0.07 * k) + ';');
+        const minusU = c + 0.12 * k;
+        out.push('\\draw ' + lp(minusU - 0.07 * k, 0) + ' -- ' + lp(minusU + 0.07 * k, 0) + ';');
+      } else {
+        out.push('\\draw ' + lp(c - 0.14 * k, 0) + ' -- ' + lp(c + 0.10 * k, 0) + ';');
+        out.push('\\fill ' + lp(c + 0.15 * k, 0) + ' -- ' + lp(c + 0.03 * k, 0.09 * k) + ' -- ' + lp(c + 0.03 * k, -0.09 * k) + ' -- cycle;');
+      }
+    } else if (el.tip === 'D') {
+      const c = g.len / 2;
+      const hw = 0.23, hh = 0.22;
+      out.push('\\draw (0,0) -- ' + lp(c - hw, 0) + ';');
+      out.push('\\draw ' + lp(c + hw, 0) + ' -- ' + lp(g.len, 0) + ';');
+      out.push('\\draw[fill=white] ' + lp(c - hw, -hh) + ' -- ' + lp(c - hw, hh) + ' -- ' + lp(c + hw, 0) + ' -- cycle;');
+      out.push('\\draw ' + lp(c + hw, -hh) + ' -- ' + lp(c + hw, hh) + ';');
+    } else if (el.tip === 'S') {
+      const c = g.len / 2;
+      const hw = 0.25;
+      out.push('\\draw (0,0) -- ' + lp(c - hw, 0) + ';');
+      out.push('\\draw ' + lp(c + hw, 0) + ' -- ' + lp(g.len, 0) + ';');
+      out.push('\\draw ' + lp(c - hw, 0) + ' -- ' + lp(c + 0.16, 0.28) + ';');
+      out.push('\\draw[fill=white] ' + lp(c + hw, 0) + ' circle (' + fmtN(0.035 * unit, 3) + 'cm);');
+    }
+    out.push('\\end{scope}');
+
+    const ll = shemaLabelLayout(el);
+    if (ll) {
+      const txt = ll.items.map((it) => texText(it.text)).join('\\\\');
+      if (ll.mode === 'above') {
+        out.push('\\node[anchor=south,align=center,font=\\scriptsize,inner sep=0pt] at ' + P(g.mx, g.my + shemaCrossHalf(el) + 0.06) + ' {' + txt + '};');
+      } else {
+        out.push('\\node[anchor=west,align=left,font=\\scriptsize,inner sep=0pt] at ' + P(g.mx + shemaCrossHalf(el) + 0.12, g.my) + ' {' + txt + '};');
+      }
+    }
+  });
+
+  (shema.tacke || []).forEach((p) => {
+    const r = fmtN(0.065 * unit, 3);
+    out.push('\\fill ' + P(p[0], p[1]) + ' circle (' + r + 'cm);');
+  });
+
+  const anchorMap = { c: 'center', w: 'west', e: 'east', n: 'north', s: 'south' };
+  (shema.tekst || []).forEach((t) => {
+    out.push('\\node[anchor=' + (anchorMap[t.anchor] || 'center') + ',align=center,font=\\scriptsize,inner sep=0pt] at ' + P(t.x, t.y) + ' {' + texText(t.t) + '};');
+  });
+
+  out.push('\\end{tikzpicture}');
+  if (shema.opis) out.push('\\par\\vspace{1pt}{\\scriptsize\\itshape ' + texText(shema.opis) + '}');
+  out.push('\\par\\end{minipage}\\par\\vspace{2pt}');
+  return out.join('\n');
+}
+
+
+/* ==========================================================================
    Testmoj — tipovi pitanja, raspored, izgradnja .tex dokumenta i pregled
    ========================================================================== */
 
-const TIP_ORDER = ['zaokruzi', 'dopuni', 'tacno', 'spoj', 'puni', 'racunski'];
+const TIP_ORDER = ['zaokruzi', 'dopuni', 'tacno', 'spoj', 'puni', 'racunski', 'shema'];
 
 const TIPOVI = {
   zaokruzi: {
@@ -814,6 +1321,14 @@ const TIPOVI = {
     kratko: 'Računski',
     opis: 'Zadatak sa postupkom i konačnim odgovorom.',
     uputa: 'Prikaži postupak i napiši konačan odgovor.',
+    defaultCount: 0,
+    defaultPoints: 5
+  },
+  shema: {
+    naziv: 'Zadatak sa shemom',
+    kratko: 'Shema',
+    opis: 'Zadatak uz električnu shemu ili crtež (npr. operaciono pojačalo).',
+    uputa: 'Pažljivo pogledaj shemu, prikaži postupak i napiši konačan odgovor.',
     defaultCount: 0,
     defaultPoints: 5
   }
@@ -864,10 +1379,10 @@ function makePripremaFilename(predmet, razred) {
 /* Nivoi zbijenosti rasporeda: koriste se za automatsko uklapanje testa u
    zadati broj strana (1 = samo prednja, 2 = prednja i zadnja). */
 const TEST_LEVELS = [
-  { size: '11pt', margin: '1.5cm', itemsep: '5pt', topsep: '3pt', optStretch: '2pt', ans: 2.0, ansR: 2.9, headGap: '8pt', secGap: '8pt', rowGap: '5pt' },
-  { size: '10pt', margin: '1.25cm', itemsep: '3.5pt', topsep: '2pt', optStretch: '1.5pt', ans: 1.6, ansR: 2.3, headGap: '6pt', secGap: '6pt', rowGap: '4pt' },
-  { size: '10pt', margin: '1.0cm', itemsep: '2pt', topsep: '1pt', optStretch: '0.5pt', ans: 1.25, ansR: 1.8, headGap: '4pt', secGap: '4pt', rowGap: '3pt' },
-  { size: '9pt', margin: '0.8cm', itemsep: '1pt', topsep: '1pt', optStretch: '0pt', ans: 0.95, ansR: 1.35, headGap: '3pt', secGap: '3pt', rowGap: '2pt' }
+  { size: '11pt', margin: '1.5cm', itemsep: '5pt', topsep: '3pt', optStretch: '2pt', ans: 2.0, ansR: 2.9, headGap: '8pt', secGap: '8pt', rowGap: '5pt', diagMaxH: 5.8 },
+  { size: '10pt', margin: '1.25cm', itemsep: '3.5pt', topsep: '2pt', optStretch: '1.5pt', ans: 1.6, ansR: 2.3, headGap: '6pt', secGap: '6pt', rowGap: '4pt', diagMaxH: 5.2 },
+  { size: '10pt', margin: '1.0cm', itemsep: '2pt', topsep: '1pt', optStretch: '0.5pt', ans: 1.25, ansR: 1.8, headGap: '4pt', secGap: '4pt', rowGap: '3pt', diagMaxH: 4.6 },
+  { size: '9pt', margin: '0.8cm', itemsep: '1pt', topsep: '1pt', optStretch: '0pt', ans: 0.95, ansR: 1.35, headGap: '3pt', secGap: '3pt', rowGap: '2pt', diagMaxH: 4.0 }
 ];
 
 /* Grupiše pitanja po tipovima u kanonskom redoslijedu i dodjeljuje im
@@ -898,23 +1413,40 @@ function groupTestBlocks(test) {
 const TEST_HEADER_WEIGHT = 4.6;
 const TEST_SECTION_WEIGHT = 1.5;
 
+function shemaWeight(shema) {
+  const bb = shemaBBox(shema);
+  if (!bb) return 0;
+  const h = Math.min(5.5, bb.h * 0.8);
+  return Math.max(1.6, h * 0.9 + 0.5 + (shema.opis ? 0.25 : 0));
+}
+
 function testItemWeight(q) {
+  let w;
   switch (q.tip) {
     case 'zaokruzi':
-      return 0.45 + 0.55 * Math.max(1, Math.ceil((q.opcije ? q.opcije.length : 4) / 2));
+      w = 0.45 + 0.55 * Math.max(1, Math.ceil((q.opcije ? q.opcije.length : 4) / 2));
+      break;
     case 'dopuni':
-      return 0.6;
+      w = 0.6;
+      break;
     case 'tacno':
-      return 0.6;
+      w = 0.6;
+      break;
     case 'spoj':
-      return 0.45 + 0.5 * Math.max((q.lijevo || []).length, (q.desno || []).length, 1);
+      w = 0.45 + 0.5 * Math.max((q.lijevo || []).length, (q.desno || []).length, 1);
+      break;
     case 'puni':
-      return 3.0;
+      w = 3.0;
+      break;
     case 'racunski':
-      return 4.2;
+    case 'shema':
+      w = 4.2;
+      break;
     default:
-      return 0.8;
+      w = 0.8;
   }
+  if (q && q.shema) w += shemaWeight(q.shema);
+  return w;
 }
 
 /* Vraća broj pitanja koji ide na prvu stranu (2 = dvostrani test).
@@ -968,6 +1500,10 @@ function texWithBlanks(text) {
   return out;
 }
 
+function texShemaBlock(q, L) {
+  return q && q.shema ? texShema(q.shema, L) : '';
+}
+
 function texItemZaokruzi(q, L) {
   const opts = Array.isArray(q.opcije) ? q.opcije : [];
   const rows = [];
@@ -980,18 +1516,22 @@ function texItemZaokruzi(q, L) {
   }
   return [
     String.raw`\item ${texText(q.tekst)}`,
+    texShemaBlock(q, L),
     String.raw`\vspace{1pt}\par\noindent{\small\begin{tabularx}{\linewidth}{@{}X X@{}}`,
     rows.join(' \\\\[' + L.optStretch + ']\n'),
     String.raw`\end{tabularx}}`
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
-function texItemDopuni(q) {
-  return String.raw`\item ${texWithBlanks(q.tekst)}`;
+function texItemDopuni(q, L) {
+  return [String.raw`\item ${texWithBlanks(q.tekst)}`, texShemaBlock(q, L)].filter(Boolean).join('\n');
 }
 
-function texItemTacno(q) {
-  return String.raw`\item ${texText(q.tekst)} \hspace{0.3em}\mbox{\textbf{Tačno}~$\square$}\qquad\mbox{\textbf{Netočno}~$\square$}`;
+function texItemTacno(q, L) {
+  return [
+    String.raw`\item ${texText(q.tekst)} \hspace{0.3em}\mbox{\textbf{Tačno}~$\square$}\qquad\mbox{\textbf{Netočno}~$\square$}`,
+    texShemaBlock(q, L)
+  ].filter(Boolean).join('\n');
 }
 
 function texItemSpoji(q, L) {
@@ -1011,25 +1551,42 @@ function texItemSpoji(q, L) {
   if (q.tekst) {
     return [
       String.raw`\item ${texText(q.tekst)}`,
+      texShemaBlock(q, L),
       String.raw`\vspace{1pt}\par\noindent{\small\begin{tabularx}{\linewidth}{@{}X X@{}}`,
       rows.join(' \\\\[' + L.optStretch + ']\n'),
       String.raw`\end{tabularx}}`
-    ].join('\n');
+    ].filter(Boolean).join('\n');
   }
   return [
     String.raw`\item {\small\begin{tabularx}{\linewidth}[t]{@{}X X@{}}`,
     rows.join(' \\\\[' + L.optStretch + ']\n'),
-    String.raw`\end{tabularx}}`
-  ].join('\n');
+    String.raw`\end{tabularx}}`,
+    texShemaBlock(q, L)
+  ].filter(Boolean).join('\n');
 }
 
 function texItemPuni(q, L) {
-  return String.raw`\item ${texText(q.tekst)}` + '\n' + String.raw`\par\vspace{${L.ans}cm}`;
+  return [
+    String.raw`\item ${texText(q.tekst)}`,
+    texShemaBlock(q, L),
+    String.raw`\par\vspace{${L.ans}cm}`
+  ].filter(Boolean).join('\n');
 }
 
 function texItemRacunski(q, L) {
-  return String.raw`\item ${texText(q.tekst)}` + '\n'
-    + String.raw`\par\vspace{${L.ansR}cm}`;
+  return [
+    String.raw`\item ${texText(q.tekst)}`,
+    texShemaBlock(q, L),
+    String.raw`\par\vspace{${L.ansR}cm}`
+  ].filter(Boolean).join('\n');
+}
+
+function texItemShema(q, L) {
+  return [
+    String.raw`\item ${texText(q.tekst)}`,
+    texShemaBlock(q, L),
+    String.raw`\par\vspace{${L.ansR}cm}`
+  ].filter(Boolean).join('\n');
 }
 
 function texItem(q, L) {
@@ -1040,6 +1597,7 @@ function texItem(q, L) {
     case 'spoj': return texItemSpoji(q, L);
     case 'puni': return texItemPuni(q, L);
     case 'racunski': return texItemRacunski(q, L);
+    case 'shema': return texItemShema(q, L);
     default: return String.raw`\item ${texText(q.tekst || '')}`;
   }
 }
@@ -1066,9 +1624,15 @@ function texSection(block, roman, L, items, continuation, opts) {
   ].filter(Boolean).join('\n');
 }
 
-function testPreamble(L, form) {
+function testsHaveShema(tests) {
+  const list = Array.isArray(tests) ? tests : [tests];
+  return list.some((t) => t && Array.isArray(t.pitanja) && t.pitanja.some((q) => q && q.shema && typeof q.shema === 'object'));
+}
+
+function testPreamble(L, form, opts) {
   const headL = texText(form.skola || '');
   const headR = [form.predmet, form.razred].filter(Boolean).map(texText).join(' -- ');
+  const tikzLine = opts && opts.tikz ? '\n\\usepackage{tikz}' : '';
   return String.raw`\documentclass[a4paper,${L.size}]{article}
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
@@ -1079,7 +1643,7 @@ function testPreamble(L, form) {
 \usepackage{tabularx}
 \usepackage{array}
 \usepackage[table]{xcolor}
-\usepackage{fancyhdr}
+\usepackage{fancyhdr}${tikzLine}
 \usepackage[hidelinks]{hyperref}
 \definecolor{testblue}{RGB}{0,51,102}
 \definecolor{testgray}{RGB}{85,85,85}
@@ -1178,7 +1742,8 @@ function texSolutionItem(q, opts) {
     }
     case 'puni':
       return String.raw`\item \textbf{Odgovor:} ${texText(q.odgovor)}${pts}${expl}`;
-    case 'racunski': {
+    case 'racunski':
+    case 'shema': {
       const postupak = q.postupak ? String.raw`\\{\footnotesize\textit{Postupak: ${texText(q.postupak)}}}` : '';
       return String.raw`\item \textbf{Odgovor:} ${texText(q.odgovor)}${pts}${expl}${postupak}`;
     }
@@ -1250,7 +1815,7 @@ function buildTestsLatex(tests, form, opts) {
   const singleSplitAt = Number(opts.splitAtItem) > 0 ? Number(opts.splitAtItem) : null;
 
   const chunks = [];
-  chunks.push(testPreamble(L, form));
+  chunks.push(testPreamble(L, form, { tikz: testsHaveShema(tests) }));
 
   tests.forEach((test, gi) => {
     const label = groupLabels[gi] || '';
@@ -1325,7 +1890,7 @@ function buildBankaLatex(test, form, opts) {
   const L = TEST_LEVELS[level];
   const blocks = groupTestBlocks(test);
   const chunks = [];
-  chunks.push(testPreamble(L, form));
+  chunks.push(testPreamble(L, form, { tikz: testsHaveShema(test) }));
   chunks.push(bankaHeaderLatex(test, form, L));
   blocks.forEach((b, bi) => {
     chunks.push(texSection(b, rimski(bi + 1), L, b.items, false, { showPoints: false }));

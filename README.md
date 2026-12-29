@@ -24,8 +24,18 @@ Aplikacija je rađena po uzoru na [priprema.vercel.app](https://priprema.vercel.
 | **Poveži pojmove** | Povezivanje pojmova iz lijeve i desne kolone | 1 pitanje × 4 boda |
 | **Odgovori na pitanja** | Otvoreno pitanje na koje se odgovara punom rečenicom | 2 pitanja × 4 boda |
 | **Računski zadaci** | Zadatak sa postupkom i konačnim odgovorom | 0 pitanja × 5 bodova |
+| **Zadatak sa shemom** | Zadatak uz električnu shemu ili crtež (npr. operaciono pojačalo) — shema je obavezna | 0 pitanja × 5 bodova |
 
 Za svaki tip moguće je označiti/odznačiti tip, promijeniti broj pitanja i broj bodova po pitanju. Ukupan broj pitanja i bodova se računa uživo.
+
+## Sheme i crteži (TikZ u PDF-u, SVG u pregledu)
+
+Označi opciju **„Sheme i crteži uz pitanja“** i AI će uz pitanja koja se odnose na strujna kola, operaciona pojačala, grafikone ili geometrijske slike priložiti shemu. Tip **„Zadatak sa shemom“** uvijek traži shemu (uz pitanje, odgovor, postupak i objašnjenje), a može se kombinovati i sa ostalim tipovima pitanja (npr. zaokruži uz shemu pojačala). Sheme rade i u testu (uključujući grupe) i u banci pitanja.
+
+- AI ne crta sirovi LaTeX/SVG, nego vraća **strukturirani JSON opis sheme** (`opis`, `elementi`, `zice`, `tacke`, `tekst`), koji aplikacija sigurno i deterministički prevodi u **TikZ** (za PDF, bez dodatnih paketa osim `tikz` koji se učitava samo kad shema postoji) i u **inline SVG** (za HTML pregled).
+- Podržani elementi: dvokraki `R` (otpornik), `C` (kondenzator), `L` (zavojnica), `V` (izvor napona), `I` (izvor struje), `D` (dioda), `S` (prekidač), `opamp` (operaciono pojačalo sa invertujućim ulazom gore, neinvertujućim dolje i izlazom na vrhu trougla), `ground` (masa), `terminal` (priključak) i `dot` (tačka spoja), plus polilinije (`zice`), tačke (`tacke`) i slobodne tekstualne oznake sa inline formulama (`tekst`).
+- Koordinate su u proizvoljnim jedinicama (x udesno, y prema gore); shema se automatski skalira da stane u širinu i visinu predviđenu za pitanje (visina se smanjuje i po nivoima zbijanja rasporeda), a njena visina se uračunava u procjenu rasporeda i podjelu na dvije strane.
+- Svi natpisi i formule u shemi prolaze isti sigurnosni filter kao i ostatak teksta (bez sirovog LaTeXa, HTML-a ili SVG-a iz AI odgovora).
 
 ## Vrsta dokumenta: test, grupe i banka pitanja
 
@@ -53,7 +63,7 @@ Za svaki tip moguće je označiti/odznačiti tip, promijeniti broj pitanja i bro
 5. Izaberi **vrstu dokumenta**: **Test za provjeru znanja** (po želji sa 2 ili 3 grupe) ili **Banka pitanja**.
 6. Popuni podatke o testu (ili pripremi): škola, nastavnik, predmet, razred, tema, vrijeme rada (ne za pripremu) i napomene.
 7. Učitaj **PDF** (prevuci ga u zonu za upload ili klikni) ili **zalijepi tekst** gradiva u polje ispod. PDF se čita lokalno u pregledniku (pdf.js), a tekst se šalje AI modelu do **20.000 znakova**.
-8. Označi **tipove pitanja**, upiši **broj pitanja** i (za test) **bodove po pitanju** za svaki tip, izaberi **1 stranu** ili **2 strane**, po želji grupe i uključi/isključi **rješenja i bodovanje**. Kod banke pitanja rješenja i objašnjenja su uvijek na kraju.
+8. Označi **tipove pitanja**, upiši **broj pitanja** i (za test) **bodove po pitanju** za svaki tip, po želji uključi **„Sheme i crteži uz pitanja“** (ili dodaj tip **Zadatak sa shemom**), izaberi **1 stranu** ili **2 strane**, po želji grupe i uključi/isključi **rješenja i bodovanje**. Kod banke pitanja rješenja i objašnjenja su uvijek na kraju.
 9. Klikni **✦ Generiši i Kompajliraj Test** (ili **Pripremu**) — sačeka se nekoliko desetina sekundi; kod grupa se generiše redom za svaku grupu.
 10. Preuzmi **PDF** i/ili **`.tex`**, otvori u Overleafu ili pregledaj dokument na stranici.
 
@@ -67,7 +77,7 @@ Raspored se automatski prilagođava (4 nivoa: 11pt → 10pt → 10pt zbijenije �
 - Ključ se šalje isključivo kroz serverless rutu `/api/generate` ka izabranom AI provajderu, za taj jedan zahtjev. Server ga ne upisuje u bazu, ne loguje i ne vraća ga u odgovorima.
 - **Server može imati svoje ključeve** ako se postave kao env varijable (npr. `GROQ_API_KEY` na Vercelu). Tada posjetioci mogu generisati i bez svog ključa; ako posjetilac ipak unese svoj ključ, koristi se njegov.
 - **PDF se čita lokalno** u pregledniku (pdf.js — fajlovi u `vendor/`), ne šalje se na server. AI modelu se šalje samo izvučeni tekst (do 20.000 znakova).
-- **PDF kompajliranje** koristi javne servise [latex.ytotech.com](https://latex.ytotech.com) i, kao rezervu, [texlive.net](https://texlive.net). Tamo se šalje samo generisani `.tex` sadržaj (bez API ključa). Ako to ne želiš, možeš skinuti `.tex` i kompajlirati ga lokalno ili u Overleafu.
+- **PDF kompajliranje** koristi javne servise [latex.ytotech.com](https://latex.ytotech.com) i, kao rezervu, [texlive.net](https://texlive.net). Tamo se šalje samo generisani `.tex` sadržaj (bez API ključa). Ako direktno kompajliranje iz preglednika ne uspije (npr. istekne kvota ytotech-a), zahtjev se prosljeđuje kroz serverless rutu `/api/compile` koja ponovo pokuša ytotech, pa texlive.net sa servera (time se zaobilazi i CORS ograničenje texlive.net preusmjerenja). Ako to ne želiš, možeš skinuti `.tex` i kompajlirati ga lokalno ili u Overleafu.
 - Preuzimanje/otvaranje PDF-a radi lokalno u pregledniku preko `blob:` URL-ova, pa PDF ne prolazi kroz naš server.
 
 ## Lokalno pokretanje
@@ -101,7 +111,7 @@ Ako nemaš nijedan serverski ključ, jednostavno unesi svoj ključ u aplikaciji 
 - Ručna objava (ako ikad zatreba): `npx vercel --prod`.
 - Ime Vercel projekta je **`testmoj-app`**, pa je produkcijska adresa `https://testmoj-app.vercel.app`.
 - U **Project → Settings → Environment Variables** možeš (opciono) dodati `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `MISTRAL_API_KEY` i/ili `CEREBRAS_API_KEY`.
-- `vercel.json` produžava maksimalno trajanje funkcije `api/generate.js` na **300 sekundi**.
+- `vercel.json` produžava maksimalno trajanje funkcije `api/generate.js` na **300 sekundi**, a rezervne rute `api/compile.js` na **120 sekundi**.
 
 ## Struktura projekta
 
@@ -112,13 +122,14 @@ testmoj/
 ├── index.html          # stranica aplikacije (forma, provajderi, izvor, tipovi pitanja, rezultat)
 ├── styles.css          # dizajn: tamna pozadina, papirna kartica, zlatno-plava paleta
 ├── app.js              # logika: provajderi, ključevi, PDF izvor, AI upiti, normalizacija, kompajliranje, pregled
-├── latex.js            # Unicode → LaTeX, sigurnosni filter formula, HTML prikaz formula, sastavljanje .tex testa/grupa/pripreme
+├── latex.js            # Unicode → LaTeX, sigurnosni filter formula, HTML/SVG prikaz formula i shema, TikZ crtanje, sastavljanje .tex testa/grupa/pripreme
 ├── vendor/
 │   ├── pdf.min.js      # pdf.js 3.11.174 (UMD) — čitanje PDF-a u pregledniku
 │   └── pdf.worker.min.js
 ├── api/
-│   └── generate.js     # serverless proxy: sigurno prosljeđuje zahtjeve provajderima
-├── vercel.json         # podešavanja Vercel funkcije i headera
+│   ├── generate.js     # serverless proxy: sigurno prosljeđuje zahtjeve provajderima
+│   └── compile.js      # rezervno server-side kompajliranje LaTeX-a (ytotech → texlive.net)
+├── vercel.json         # podešavanja Vercel funkcija i headera
 ├── package.json        # naziv projekta i skripta za lokalni razvoj
 └── .env.example        # primjer opcionih serverskih ključeva
 ```
@@ -127,8 +138,8 @@ testmoj/
 
 1. Aplikacija pošalje `/api/generate` zahtjev sa izabranim provajderom, modelom i tvojim ključem (ili se koristi serverski ključ ako tvoj nije unesen).
 2. Serverless funkcija poziva odgovarajući API (Gemini, Groq, OpenRouter, Mistral ili Cerebras) — isti proxy kao u projektu Priprema, sa prevodom grešaka na bosanski i automatskim prilagođavanjem limita tokena.
-3. Model vraća strogi JSON (`{naslov, upute, pitanja:[...]}`). Aplikacija JSON popravi (LaTeX backslashovi u JSON stringovima), normalizuje pitanja svih šest tipova, provjeri broj pitanja po tipovima i po potrebi ponovi upit. Kod grupa se ovaj korak ponavlja za svaku grupu (A, B, C) uz spisak već iskorištenih pitanja; kod banke pitanja sistemski i korisnički upit traže i objašnjenje za svako pitanje. Iz JSON-a se **sama** gradi LaTeX (bez sirovog LaTeX koda iz AI odgovora); formule su dozvoljene samo kao sigurnosno filtrirani inline `$...$` izrazi koji se prikazuju i u HTML pregledu (bez vanjskih biblioteka) i u PDF-u.
-4. PDF se kompajlira preko `latex.ytotech.com` (`pdflatex`, pa `xelatex`/`lualatex` kao rezerva), a ako to ne uspije, preko `texlive.net`. Broj strana se provjeri pdf.js-om: ako test prelazi zadati broj strana (npr. 1 strana + rješenja → 3 strane), raspored se automatski zbija i ponovo kompajlira. Kod grupa se u PDF-u prepoznaju početak i broj strana svakog testa i rješenja prema oznakama `GRUPA A/B/C` i naslovima rješenja; kod banke pitanja početak rješenja se prepoznaje po naslovu `RJEŠENJA I OBJAŠNJENJA`.
+3. Model vraća strogi JSON (`{naslov, upute, pitanja:[...]}`). Aplikacija JSON popravi (LaTeX backslashovi u JSON stringovima), normalizuje pitanja svih sedam tipova (uključujući strukturirane sheme), provjeri broj pitanja po tipovima i po potrebi ponovi upit. Kod grupa se ovaj korak ponavlja za svaku grupu (A, B, C) uz spisak već iskorištenih pitanja; kod banke pitanja sistemski i korisnički upit traže i objašnjenje za svako pitanje. Iz JSON-a se **sama** gradi LaTeX (bez sirovog LaTeX koda iz AI odgovora); formule su dozvoljene samo kao sigurnosno filtrirani inline `$...$` izrazi koji se prikazuju i u HTML pregledu (bez vanjskih biblioteka) i u PDF-u. Sheme se iz strukturiranog opisa crtaju kao TikZ (PDF) i SVG (pregled).
+4. PDF se kompajlira direktno iz preglednika preko `latex.ytotech.com` (`pdflatex`, pa `xelatex`/`lualatex` kao rezerva; kod kvote `429` odmah se prelazi na rezervu). Ako to ne uspije, poziva se `/api/compile` (ytotech sa servera, pa `texlive.net`), a na kraju i direktni `texlive.net`. Broj strana se provjeri pdf.js-om: ako test prelazi zadati broj strana (npr. 1 strana + rješenja → 3 strane), raspored se automatski zbija i ponovo kompajlira. Kod grupa se u PDF-u prepoznaju početak i broj strana svakog testa i rješenja prema oznakama `GRUPA A/B/C` i naslovima rješenja; kod banke pitanja početak rješenja se prepoznaje po naslovu `RJEŠENJA I OBJAŠNJENJA`.
 5. Ako kompajliranje i tada ne uspije, dokument ostaje dostupan kao HTML pregled i `.tex` fajl, uz dugme za Overleaf.
 
 ### API ruta
@@ -155,6 +166,8 @@ testmoj/
 ```
 
 Za osvježavanje liste modela: `{ "action": "listModels", "provider": "groq", "apiKey": "opciono" }`.
+
+`POST /api/compile` prima `{ "latex": "..." }` (najviše 300.000 znakova) i vraća PDF (`application/pdf`) ili `{ "errors": [...] }`. Ne zahtijeva ključ i ne čuva sadržaj; koristi se kao rezerva kada direktno kompajliranje iz preglednika ne uspije.
 
 ## Ograničenja i savjeti
 

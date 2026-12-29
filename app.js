@@ -591,6 +591,7 @@ function readForm() {
     points,
     pageMode: mode === 'banka' ? 1 : (pageEl && pageEl.value === '2' ? 2 : 1),
     includeSolutions: mode === 'banka' ? true : !!($('includeSolutions') && $('includeSolutions').checked),
+    includeDiagrams: !!($('includeDiagrams') && $('includeDiagrams').checked),
     docMode: mode,
     groupMode
   };
@@ -645,6 +646,9 @@ function updateSummary() {
     html += '<div class="summary-sub">Raspored: ' + pageLabel + ' · rješenja ' + (form.includeSolutions ? 'uključena' : 'isključena') + '</div>';
   }
   html += '<div class="summary-chips">' + active.map((t) => '<span>' + escapeHtml(t) + '</span>').join('') + '</div>';
+  if (form.includeDiagrams || form.counts.shema > 0) {
+    html += '<div class="summary-hint">Sheme i crteži: AI crta shemu uz pitanja koja je zahtijevaju (TikZ u PDF-u, SVG u pregledu).' + (form.counts.shema > 0 ? ' Zadatak sa shemom uvijek dobija shemu.' : '') + '</div>';
+  }
   if (zeroChecked.length) {
     html += '<div class="summary-hint">Označeni tipovi sa 0 pitanja se ne uključuju ' + (mode === 'banka' ? 'u pripremu' : 'u test') + ': ' + escapeHtml(zeroChecked.join(', ')) + '.</div>';
   }
@@ -875,8 +879,14 @@ function prepareSource(raw) {
   return { text, info, cut, chars: full.length };
 }
 
-function buildSystemPrompt(docMode) {
+function buildSystemPrompt(docMode, form) {
   const isBanka = docMode === 'banka';
+  const counts = (form && form.counts) || {};
+  const wantsShemaType = Number(counts.shema) > 0;
+  const includeDiagrams = !!(form && form.includeDiagrams);
+  const wantsDiagrams = includeDiagrams || wantsShemaType;
+  const tipoviSaPostupkom = wantsShemaType ? '"puni", "racunski" i "shema"' : '"puni" i "racunski"';
+  const redoslijedTipova = 'zaokruzi, dopuni, tacno, spoj, puni, racunski' + (wantsShemaType ? ', shema' : '');
   const intro = isBanka
     ? 'Ti si iskusan nastavnik i stručnjak za didaktiku. Na osnovu priloženog izvornog gradiva (PDF ili tekst) sastavljaš pripremu za test za učenike (materijal za vježbu i samoprovjeru), u JSON formatu, na bosanskom jeziku (ijekavica).'
     : 'Ti si iskusan nastavnik i stručnjak za didaktiku. Na osnovu priloženog izvornog gradiva (PDF ili tekst) sastavljaš školski test za provjeru znanja, u JSON formatu, na bosanskom jeziku (ijekavica).';
@@ -884,11 +894,41 @@ function buildSystemPrompt(docMode) {
     ? String.raw`"naslov": "naslov pripreme (kratko i jasno, predmet i tema, npr. 'Elektronika — Poluvodičke diode'; ne ponavljaj 'Priprema za test' jer je to već naznačeno iznad naslova)"`
     : String.raw`"naslov": "naslov testa (kratko i jasno, npr. 'Test iz elektronike — Poluvodičke diode')"`;
   const pravilo3 = isBanka
-    ? '"objasnjenje" (1–2 rečenice) i "postupak" moraju biti stručno tačni i pomoći učeniku da razumije zašto je odgovor tačan i na šta treba obratiti pažnju. Kod tipova "puni" i "racunski" odgovor mora biti potpun i jasan.'
-    : '"objasnjenje" (1 rečenica) i "postupak" moraju biti stručno tačni i pomoći nastavniku pri bodovanju. Kod tipova "puni" i "racunski" odgovor mora biti potpun i jasan.';
+    ? '"objasnjenje" (1–2 rečenice) i "postupak" moraju biti stručno tačni i pomoći učeniku da razumije zašto je odgovor tačan i na šta treba obratiti pažnju. Kod tipova ' + tipoviSaPostupkom + ' odgovor mora biti potpun i jasan.'
+    : '"objasnjenje" (1 rečenica) i "postupak" moraju biti stručno tačni i pomoći nastavniku pri bodovanju. Kod tipova ' + tipoviSaPostupkom + ' odgovor mora biti potpun i jasan.';
   const extraRule = isBanka
     ? '\n7. Za svako pitanje obavezno popuni polje "objasnjenje" — ono se prikazuje učeniku u rješenjima na kraju pripreme, pa neka bude jasno i podučavajuće.'
     : '';
+  const shemaTypeRule = wantsShemaType
+    ? '\n7. "shema" — zadatak koji se rješava uz shemu (polje "shema" je OBAVEZNO uz svako takvo pitanje):\n   { "tip": "shema", "tekst": "...", "odgovor": "...", "postupak": "kratak postupak sa formulama", "objasnjenje": "...", "shema": { ... } }'
+    : '';
+  const shemaSpec = !wantsDiagrams ? '' : String.raw`
+
+SHEME I CRTEŽI (polje "shema"):
+Kada je pitanju potrebna shema, sklop, grafik ili geometrijska slika, priloži uz to pitanje polje "shema" sa objektom tačno ovog oblika:
+"shema": {
+  "opis": "kratak opis sheme (npr. 'Invertujuće pojačalo sa operacionim pojačalom')",
+  "elementi": [ ... ],
+  "zice": [ [[x1, y1], [x2, y2], ...], ... ],
+  "tacke": [ [x, y], ... ],
+  "tekst": [ { "t": "oznaka", "x": 0, "y": 0, "anchor": "c" } ]
+}
+Koordinatni sistem: x raste udesno, y raste prema gore, jedinice su proizvoljne (preporučeno platno x od 0 do 12, y od 0 do 8). Elementi mogu biti:
+- dvokraki elementi: { "tip": "R" | "C" | "L" | "V" | "I" | "D" | "S", "od": [x1, y1], "do": [x2, y2], "oznaka": "R1", "vrijednost": "10 kΩ" } — R otpornik, C kondenzator, L zavojnica, V izvor napona, I izvor struje, D dioda, S prekidač. "oznaka" i "vrijednost" su opcioni (mogu sadržati formule u $...$).
+- operaciono pojačalo: { "tip": "opamp", "x": 5, "y": 3, "oznaka": "A1" } — trougao sa vrhom na (x+3, y); invertujući ulaz je na (x, y+0.6), neinvertujući na (x, y-0.6), a izlaz na (x+3, y).
+- masa: { "tip": "ground", "x": 2, "y": 1 } — priključna tačka je (x, y), simbol se crta ispod.
+- priključak: { "tip": "terminal", "x": 0, "y": 3, "oznaka": "Ulaz" } — mali krug na (x, y), oznaka iznad.
+- tačka spoja: { "tip": "dot", "x": 5, "y": 3 } (ili spisak "tacke": [[x, y], ...]).
+- "zice": svaka žica je niz tačaka [[x1,y1],[x2,y2],...] koje se povezuju pravim linijama; koristi ih da provodnici tačno spoje krajeve elemenata i pinove (npr. od [1, 3] do [2.5, 3]).
+- "tekst": slobodne oznake i formule: { "t": "Ulazni napon $U_{ul}$", "x": 1, "y": 4, "anchor": "c" }; anchor može biti "c" (centar), "w" (lijevo), "e" (desno), "n" (gore), "s" (dolje).
+PRAVILA ZA SHEME:
+- Sve žice moraju počinjati i završavati tačno na krajevima elemenata, pinovima operacionog pojačala ili tačkama spoja — nijedan element ne smije „visjeti“ nepovezan. Koristi uglavnom horizontalne i vertikalne žice i izbjegni nepotrebna ukrštanja.
+- Svaki element i svaka žica moraju biti unutar platna; shema neka bude kompaktna (najviše 12 elemenata i 16 žica).
+- U "oznaka", "vrijednost", "t" i "opis" možeš koristiti formule u $...$ po istim pravilima kao u tekstu pitanja; ne koristi LaTeX komande za crtanje (TikZ/circuitikz) niti HTML/SVG.
+- Polje "shema" dodaj samo pitanjima kojima je shema zaista potrebna (strujna kola, operaciona pojačala, grafikoni, geometrija) i u tekstu pitanja se pozovi na shemu (npr. „Na osnovu sheme...“).
+
+Primjer sheme (invertujuće pojačalo):
+"shema": { "opis": "Invertujuće pojačalo sa operacionim pojačalom", "elementi": [ { "tip": "terminal", "x": 0.5, "y": 3.6, "oznaka": "Ulaz" }, { "tip": "R", "od": [1, 3.6], "do": [3, 3.6], "oznaka": "R1", "vrijednost": "10 kΩ" }, { "tip": "opamp", "x": 5, "y": 3, "oznaka": "A1" }, { "tip": "R", "od": [3.8, 5.6], "do": [9.2, 5.6], "oznaka": "R2", "vrijednost": "100 kΩ" }, { "tip": "ground", "x": 3.8, "y": 1.5 }, { "tip": "terminal", "x": 10.6, "y": 3, "oznaka": "Izlaz" } ], "zice": [ [[0.5, 3.6], [1, 3.6]], [[3, 3.6], [5, 3.6]], [[3.8, 3.6], [3.8, 5.6]], [[9.2, 5.6], [9.2, 3]], [[8, 3], [10.6, 3]], [[5, 2.4], [3.8, 2.4], [3.8, 1.5]] ], "tacke": [[3.8, 3.6], [9.2, 3]], "tekst": [] }`;
   return `${intro}
 
 VAŽNO: Vrati ISKLJUČIVO jedan validan JSON objekat — bez markdowna, bez markdown ograda, bez teksta prije ili poslije JSON-a. Sav tekst piši na bosanskom jeziku (ijekavica), latiničnim pismom. Koristi običan tekst i Unicode simbole za sve osim formula.
@@ -917,13 +957,13 @@ Svako pitanje ima polje "tip" i polja zavisno od tipa:
    { "tip": "tacno", "tekst": "...", "tacan": true, "objasnjenje": "..." }
    "tacan" je logička vrijednost true ili false.
 6. "racunski" — računski zadatak sa postupkom i konačnim odgovorom:
-   { "tip": "racunski", "tekst": "...", "odgovor": "...", "postupak": "kratak postupak sa formulama", "objasnjenje": "..." }
+   { "tip": "racunski", "tekst": "...", "odgovor": "...", "postupak": "kratak postupak sa formulama", "objasnjenje": "..." }${shemaTypeRule}${shemaSpec}
 
 PRAVILA (SVA MORAJU BITI ISPUNJENA):
 1. Broj pitanja svakog tipa MORA biti TAČNO onakav kakav je zadat u upitu (npr. 4 pitanja tipa "zaokruzi", 3 tipa "dopuni"...). Ako je za neki tip traženo 0 pitanja, taj tip NE uključuj u "pitanja".
 2. Sva pitanja temelji ISKLJUČIVO na priloženom izvornom gradivu. Pokrij što više ključnih pojmova iz gradiva; pitanja neka budu raznovrsna, jasna i nedvosmislena, prilagođena razredu i predmetu. Ne izmišljaj činjenice kojih nema u gradivu (osim općepoznatih provjera razumijevanja neposredno vezanih za gradivo).
 3. ${pravilo3}
-4. Grupiši pitanja po tipovima u redoslijedu: zaokruzi, dopuni, tacno, spoj, puni, racunski.
+4. Grupiši pitanja po tipovima u redoslijedu: ${redoslijedTipova}.
 5. Koristi najmanje 2 pitanja sa formulom ili računom u $...$ gdje to gradivo dopušta.
 6. Ne otkrivaj tačan odgovor u tekstu pitanja ni u ponuđenim opcijama (učenik ne smije vidjeti rješenje).${extraRule}`;
 }
@@ -978,6 +1018,14 @@ function buildUserPrompt(form, source, attempt, lastError, opts) {
         : '- "' + tip + '" (' + TIPOVI[tip].naziv + '): ' + n + ' ' + pitanjaWord(n) + ' — svako pitanje nosi ' + form.points[tip] + ' ' + pointsWord(form.points[tip]) + '.');
     }
   });
+  if (form.includeDiagrams || Number(form.counts.shema) > 0) {
+    if (Number(form.counts.shema) > 0) {
+      lines.push('Uz svako pitanje tipa "shema" OBAVEZNO priloži polje "shema" (strukturirani opis sheme prema pravilima iz sistemskog upita) i neka se tekst pitanja poziva na shemu.');
+    }
+    if (form.includeDiagrams) {
+      lines.push('Uz pitanja koja se odnose na strujna kola, operaciona pojačala, grafikone ili geometrijske slike priloži polje "shema" i u tekstu pitanja se pozovi na shemu (npr. „Na osnovu sheme...“); kod ostalih pitanja shema nije potrebna.');
+    }
+  }
   lines.push('');
   if (isBanka) {
     lines.push('Naslov pripreme predloži kratko i jasno kao predmet i temu (npr. „Elektronika — Poluvodičke diode“); ne ponavljaj „Priprema za test“ jer se taj naslov već prikazuje iznad. Polje "upute" neka budu 1–2 rečenice upute učeniku kako da koristi pripremu.');
@@ -1180,7 +1228,8 @@ const TIP_ALIASES = {
   tacno: ['tacno', 'tacnonetacno', 'tacnonetocno', 'netacno', 'truefalse', 'tf', 'tocnonetocno', 'istinito', 'istinitonetocno'],
   spoj: ['spoj', 'spajanje', 'povezi', 'povezivanje', 'povezipojmove', 'matching', 'match', 'pairing', 'parovi'],
   puni: ['puni', 'puniodgovor', 'otvoreno', 'otvorenopitanje', 'kratki', 'kratkiodgovor', 'esej', 'open', 'shortanswer', 'pitanje', 'tekstualni'],
-  racunski: ['racunski', 'racunskizadatak', 'racunskizadaci', 'racun', 'racunanje', 'calculation', 'numeric', 'zadatak', 'matematicki', 'problem']
+  racunski: ['racunski', 'racunskizadatak', 'racunskizadaci', 'racun', 'racunanje', 'calculation', 'numeric', 'zadatak', 'matematicki', 'problem'],
+  shema: ['shema', 'sema', 'shematski', 'shematskizadatak', 'zadatakshemom', 'zadataksashemom', 'zadataksshemom', 'schema', 'schematic', 'diagram', 'dijagram', 'circuit', 'circuitdiagram', 'crtez', 'skica', 'slika', 'ilustracija']
 };
 
 function normalizeTip(v) {
@@ -1193,6 +1242,7 @@ function normalizeTip(v) {
   if (k.indexOf('dopun') !== -1 || k.indexOf('blank') !== -1 || k.indexOf('fill') !== -1) return 'dopuni';
   if (k.indexOf('tacno') !== -1 || k.indexOf('truefalse') !== -1 || k.indexOf('netocno') !== -1 || k.indexOf('istini') !== -1) return 'tacno';
   if (k.indexOf('spoj') !== -1 || k.indexOf('povezi') !== -1 || k.indexOf('povez') !== -1 || k.indexOf('match') !== -1) return 'spoj';
+  if (k.indexOf('shem') !== -1 || k === 'sema' || k.indexOf('schem') !== -1 || k.indexOf('dijagram') !== -1 || k.indexOf('diagram') !== -1 || k.indexOf('circuit') !== -1 || k.indexOf('crtez') !== -1 || k.indexOf('skic') !== -1) return 'shema';
   if (k.indexOf('racun') !== -1 || k.indexOf('zadatak') !== -1 || k.indexOf('calc') !== -1) return 'racunski';
   if (k.indexOf('puni') !== -1 || k.indexOf('odgovor') !== -1 || k.indexOf('esej') !== -1 || k.indexOf('open') !== -1) return 'puni';
   return '';
@@ -1283,6 +1333,223 @@ function extractExplanation(q) {
       : (q.explanation !== undefined ? q.explanation : q.tumacenje)));
 }
 
+/* ===== Normalizacija sheme (strukturirani opis crteža) ===== */
+
+const SHEMA_MAX_ELEMENTS = 60;
+const SHEMA_MAX_WIRES = 80;
+const SHEMA_MAX_TEXTS = 40;
+
+function shemaClamp(n) {
+  return Math.max(-100, Math.min(100, Math.round(n * 1000) / 1000));
+}
+
+function shemaParseNum(v) {
+  if (typeof v === 'number' && Number.isFinite(v)) return shemaClamp(v);
+  if (typeof v === 'string') {
+    const m = v.replace(',', '.').match(/-?\d+(?:\.\d+)?/);
+    if (m) {
+      const n = parseFloat(m[0]);
+      if (Number.isFinite(n)) return shemaClamp(n);
+    }
+  }
+  return null;
+}
+
+function shemaPoint(v) {
+  if (Array.isArray(v) && v.length >= 2) {
+    const x = shemaParseNum(v[0]);
+    const y = shemaParseNum(v[1]);
+    if (x !== null && y !== null) return [x, y];
+    return null;
+  }
+  if (v && typeof v === 'object') {
+    const rawX = v.x !== undefined ? v.x : (v[0] !== undefined ? v[0] : v.koordX);
+    const rawY = v.y !== undefined ? v.y : (v[1] !== undefined ? v[1] : v.koordY);
+    const x = shemaParseNum(rawX);
+    const y = shemaParseNum(rawY);
+    if (x !== null && y !== null) return [x, y];
+  }
+  return null;
+}
+
+function shemaElementTip(v) {
+  const k = normKey(v);
+  if (!k) return '';
+  if (k === 'r' || k === 'otpornik' || k === 'rezistor' || k === 'resistor' || k === 'otpor') return 'R';
+  if (k === 'c' || k === 'kondenzator' || k === 'capacitor' || k === 'kapacitet') return 'C';
+  if (k === 'l' || k === 'zavojnica' || k === 'induktor' || k === 'inductor' || k === 'coil' || k === 'induktivnost') return 'L';
+  if (k === 'v' || k === 'izvor' || k === 'izvornapona' || k === 'naponskiizvor' || k === 'battery' || k === 'baterija' || k === 'voltage' || k === 'source' || k === 'izvornapetosti') return 'V';
+  if (k === 'i' || k === 'izvorstruje' || k === 'strujnizvor' || k === 'current' || k === 'currentsource' || k === 'struja') return 'I';
+  if (k === 'd' || k === 'dioda' || k === 'diode') return 'D';
+  if (k === 's' || k === 'prekidac' || k === 'switch' || k === 'prekidac1' || k === 'kljuc') return 'S';
+  if (k === 'opamp' || k.indexOf('opamp') !== -1 || k.indexOf('operacion') !== -1 || k === 'pojacalo' || k === 'pojacavac' || k === 'amp') return 'opamp';
+  if (k.indexOf('ground') !== -1 || k.indexOf('masa') !== -1 || k.indexOf('uzemlj') !== -1 || k === 'gnd' || k === 'zemlja') return 'ground';
+  if (k.indexOf('terminal') !== -1 || k.indexOf('prikljuc') !== -1 || k === 'port' || k === 'ulaz' || k === 'izlaz' || k === 'tacka1') return 'terminal';
+  if (k === 'dot' || k === 'tacka' || k.indexOf('cvor') !== -1 || k.indexOf('junction') !== -1 || k === 'node') return 'dot';
+  return '';
+}
+
+function shemaLabelText(v) {
+  const s = asString(v);
+  if (!s) return '';
+  return s.replace(/\s+/g, ' ').trim().slice(0, 48);
+}
+
+function shemaAnchor(v) {
+  const k = normKey(v);
+  if (!k) return 'c';
+  if (k === 'w' || k === 'west' || k === 'left' || k === 'lijevo' || k === 'l') return 'w';
+  if (k === 'e' || k === 'east' || k === 'right' || k === 'desno' || k === 'r') return 'e';
+  if (k === 'n' || k === 'north' || k === 'top' || k === 'gore' || k === 'g') return 'n';
+  if (k === 's' || k === 'south' || k === 'bottom' || k === 'dole' || k === 'dolje' || k === 'd') return 's';
+  return 'c';
+}
+
+function normalizeShema(raw) {
+  if (typeof raw === 'string') {
+    const t = raw.trim();
+    if (t.startsWith('{') && t.endsWith('}')) {
+      try { raw = JSON.parse(t); } catch (_) { return null; }
+    } else {
+      return null;
+    }
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+
+  const opis = shemaLabelText(raw.opis !== undefined ? raw.opis
+    : (raw.description !== undefined ? raw.description
+      : (raw.naslov !== undefined ? raw.naslov : raw.title))).slice(0, 220);
+
+  const rawEls = Array.isArray(raw.elementi) ? raw.elementi
+    : (Array.isArray(raw.elements) ? raw.elements
+      : (Array.isArray(raw.komponente) ? raw.komponente : []));
+  const elementi = [];
+  rawEls.forEach((el) => {
+    if (!el || typeof el !== 'object' || elementi.length >= SHEMA_MAX_ELEMENTS) return;
+    const tip = shemaElementTip(el.tip !== undefined ? el.tip : (el.type !== undefined ? el.type : (el.vrsta !== undefined ? el.vrsta : el.kind)));
+    if (!tip) return;
+    if (tip === 'opamp') {
+      const x = shemaParseNum(el.x);
+      const y = shemaParseNum(el.y);
+      if (x === null || y === null) return;
+      const oznaka = shemaLabelText(el.oznaka !== undefined ? el.oznaka : (el.label !== undefined ? el.label : el.naziv));
+      elementi.push({ tip: 'opamp', x, y, oznaka });
+      return;
+    }
+    if (tip === 'ground' || tip === 'terminal' || tip === 'dot') {
+      const x = shemaParseNum(el.x);
+      const y = shemaParseNum(el.y);
+      if (x === null || y === null) return;
+      if (tip === 'ground') {
+        elementi.push({ tip: 'ground', x, y });
+      } else {
+        const oznaka = shemaLabelText(el.oznaka !== undefined ? el.oznaka : (el.label !== undefined ? el.label : el.naziv));
+        elementi.push({ tip, x, y, oznaka });
+      }
+      return;
+    }
+    let a = el.od !== undefined ? el.od
+      : (el.from !== undefined ? el.from
+        : (el.a !== undefined ? el.a
+          : (el.pocetak !== undefined ? el.pocetak : el.start)));
+    let b = el.do !== undefined ? el.do
+      : (el.to !== undefined ? el.to
+        : (el.b !== undefined ? el.b
+          : (el.kraj !== undefined ? el.kraj : el.end)));
+    if ((a === undefined || b === undefined) && (el.x1 !== undefined || el.y1 !== undefined)) {
+      a = [el.x1, el.y1];
+      b = [el.x2, el.y2];
+    }
+    const p1 = shemaPoint(a);
+    const p2 = shemaPoint(b);
+    if (!p1 || !p2) return;
+    if (Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) < 0.12) return;
+    const oznaka = shemaLabelText(el.oznaka !== undefined ? el.oznaka
+      : (el.label !== undefined ? el.label : (el.name !== undefined ? el.name : el.naziv)));
+    const vrijednost = shemaLabelText(el.vrijednost !== undefined ? el.vrijednost
+      : (el.value !== undefined ? el.value : (el.val !== undefined ? el.val : el.vrednost)));
+    elementi.push({ tip, od: p1, do: p2, oznaka, vrijednost });
+  });
+
+  const rawWires = Array.isArray(raw.zice) ? raw.zice
+    : (Array.isArray(raw.wires) ? raw.wires
+      : (Array.isArray(raw.linije) ? raw.linije : []));
+  const zice = [];
+  rawWires.forEach((w) => {
+    if (zice.length >= SHEMA_MAX_WIRES) return;
+    let pts = [];
+    if (Array.isArray(w)) {
+      const flat = w.length >= 4 && w.every((v) => typeof v === 'number' || typeof v === 'string');
+      if (flat) {
+        for (let i = 0; i + 1 < w.length; i += 2) {
+          const p = shemaPoint([w[i], w[i + 1]]);
+          if (p) pts.push(p);
+        }
+      } else {
+        pts = w.map(shemaPoint).filter(Boolean);
+      }
+    } else if (w && typeof w === 'object') {
+      const arr = Array.isArray(w.tacke) ? w.tacke : (Array.isArray(w.points) ? w.points : null);
+      if (arr) {
+        pts = arr.map(shemaPoint).filter(Boolean);
+      } else {
+        const a = shemaPoint(w.od !== undefined ? w.od : (w.from !== undefined ? w.from : (w.a !== undefined ? w.a : [w.x1, w.y1])));
+        const b = shemaPoint(w.do !== undefined ? w.do : (w.to !== undefined ? w.to : (w.b !== undefined ? w.b : [w.x2, w.y2])));
+        if (a) pts.push(a);
+        if (b) pts.push(b);
+      }
+    }
+    if (pts.length >= 2) zice.push(pts.slice(0, 40));
+  });
+
+  const rawDots = Array.isArray(raw.tacke) ? raw.tacke
+    : (Array.isArray(raw.junctions) ? raw.junctions : (Array.isArray(raw.dots) ? raw.dots : []));
+  const tacke = [];
+  rawDots.forEach((p) => {
+    if (tacke.length >= 40) return;
+    if (Array.isArray(p) && p.length && Array.isArray(p[0])) {
+      const q = shemaPoint(p[0]);
+      if (q) tacke.push(q);
+      return;
+    }
+    const q = shemaPoint(p);
+    if (q) tacke.push(q);
+  });
+
+  const rawTexts = Array.isArray(raw.tekst) ? raw.tekst
+    : (Array.isArray(raw.texts) ? raw.texts : (Array.isArray(raw.oznake) ? raw.oznake : []));
+  const tekst = [];
+  rawTexts.forEach((t) => {
+    if (tekst.length >= SHEMA_MAX_TEXTS) return;
+    if (typeof t === 'string') {
+      if (t.trim()) tekst.push({ t: t.trim().slice(0, 60), x: 0, y: 0, anchor: 'c' });
+      return;
+    }
+    if (!t || typeof t !== 'object') return;
+    const txt = shemaLabelText(t.t !== undefined ? t.t : (t.tekst !== undefined ? t.tekst : (t.text !== undefined ? t.text : t.label)));
+    if (!txt) return;
+    const x = shemaParseNum(t.x);
+    const y = shemaParseNum(t.y);
+    if (x === null || y === null) return;
+    tekst.push({ t: txt.slice(0, 60), x, y, anchor: shemaAnchor(t.anchor !== undefined ? t.anchor : t.poravnanje) });
+  });
+
+  if (!elementi.length && !zice.length && !tekst.length) return null;
+  return { opis, elementi, zice, tacke, tekst };
+}
+
+function extractShema(q) {
+  if (!q || typeof q !== 'object') return null;
+  const keys = ['shema', 'schema', 'dijagram', 'diagram', 'crtez', 'figure', 'ilustracija', 'slika'];
+  for (const k of keys) {
+    if (q[k] !== undefined && q[k] !== null) {
+      const s = normalizeShema(q[k]);
+      if (s) return s;
+    }
+  }
+  return null;
+}
+
 function normalizeTest(raw, form) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('AI nije vratio ispravan JSON objekat.');
@@ -1292,6 +1559,8 @@ function normalizeTest(raw, form) {
       : (Array.isArray(raw.zadaci) ? raw.zadaci : []));
   if (!srcList.length) throw new Error('AI nije vratio nijedno pitanje.');
 
+  const wantedShema = !!(form && (form.includeDiagrams || (form.counts && Number(form.counts.shema) > 0)));
+  const shemaPoints = form && form.points && Number(form.points.shema) ? Number(form.points.shema) : TIPOVI.shema.defaultPoints;
   const pitanja = [];
   srcList.forEach((q) => {
     if (!q || typeof q !== 'object') return;
@@ -1299,7 +1568,8 @@ function normalizeTest(raw, form) {
     if (!tip) return;
     let tekst = extractText(q);
     const objasnjenje = extractExplanation(q);
-    const bodovi = Math.max(1, Math.round(Number(form.points[tip]) || TIPOVI[tip].defaultPoints));
+    const bodovi = Math.max(1, Math.round(Number(form.points[tip]) || (tip === 'shema' ? shemaPoints : TIPOVI[tip].defaultPoints)));
+    const shema = extractShema(q);
     let item = null;
 
     if (tip === 'zaokruzi') {
@@ -1346,6 +1616,14 @@ function normalizeTest(raw, form) {
       const postupak = asString(q.postupak !== undefined ? q.postupak : (q.postupakRjesenja !== undefined ? q.postupakRjesenja : (q.steps !== undefined ? q.steps : q.rad)));
       if (!odgovor && !postupak) return;
       item = { tip: 'racunski', tekst, odgovor: odgovor || '—', postupak, objasnjenje, bodovi };
+    } else if (tip === 'shema') {
+      if (!tekst) return;
+      const odgovor = asString(q.odgovor !== undefined ? q.odgovor : (q.answer !== undefined ? q.answer : (q.rjesenje !== undefined ? q.rjesenje : (q.tacanOdgovor !== undefined ? q.tacanOdgovor : q.resenje))));
+      const postupak = asString(q.postupak !== undefined ? q.postupak : (q.postupakRjesenja !== undefined ? q.postupakRjesenja : (q.steps !== undefined ? q.steps : q.rad)));
+      if (!odgovor && !postupak) return;
+      const sm = shema || normalizeShema(q);
+      if (!sm) return;
+      item = { tip: 'shema', tekst, odgovor: odgovor || '—', postupak, objasnjenje, bodovi, shema: sm };
     } else if (tip === 'spoj') {
       const lijevo = asStringArray(q.lijevo !== undefined ? q.lijevo : (q.left !== undefined ? q.left : (q.levo !== undefined ? q.levo : q.pojmovi)));
       const desno = asStringArray(q.desno !== undefined ? q.desno : (q.right !== undefined ? q.right : (q.opisi !== undefined ? q.opisi : q.odgovori)));
@@ -1370,7 +1648,14 @@ function normalizeTest(raw, form) {
       item = { tip: 'spoj', tekst: tekst || 'Poveži pojmove s odgovarajućim opisima.', lijevo: l, desno: r, rjesenje, objasnjenje, bodovi };
     }
 
-    if (item) pitanja.push(item);
+    if (item) {
+      if (item.tip === 'shema') {
+        /* shema je već obavezna i postavljena iznad */
+      } else if (shema && wantedShema) {
+        item.shema = shema;
+      }
+      pitanja.push(item);
+    }
   });
 
   if (!pitanja.length) throw new Error('AI nije vratio nijedno ispravno pitanje.');
@@ -1499,7 +1784,7 @@ async function requestTest(form, source, providerId, key, model, opts) {
         provider: providerId,
         apiKey: key || undefined,
         model,
-        system: buildSystemPrompt(mode),
+        system: buildSystemPrompt(mode, form),
         prompt: buildUserPrompt(form, source, attempt, lastErr ? lastErr.message : '', Object.assign({}, opts, { mode })),
         maxTokens,
         temperature: 0.35,
@@ -1552,23 +1837,29 @@ async function requestTest(form, source, providerId, key, model, opts) {
    HTML pregled testa i rješenja
    ========================================================================== */
 
+function previewShemaHtml(q) {
+  if (!q || !q.shema || typeof shemaSvgHtml !== 'function') return '';
+  try { return shemaSvgHtml(q.shema); } catch (_) { return ''; }
+}
+
 function previewItemHtml(q) {
+  const shema = previewShemaHtml(q);
   switch (q.tip) {
     case 'zaokruzi': {
-      let s = '<div class="tp-qtext">' + previewRichHtml(q.tekst) + '</div><div class="tp-opts">';
+      let s = '<div class="tp-qtext">' + previewRichHtml(q.tekst) + '</div>' + shema + '<div class="tp-opts">';
       (q.opcije || []).forEach((o, i) => {
         s += '<div class="tp-opt"><b>' + String.fromCharCode(97 + i) + ')</b> <span>' + previewRichHtml(o) + '</span></div>';
       });
       return s + '</div>';
     }
     case 'dopuni':
-      return '<div class="tp-qtext">' + previewWithBlanksHtml(q.tekst) + '</div>';
+      return '<div class="tp-qtext">' + previewWithBlanksHtml(q.tekst) + '</div>' + shema;
     case 'tacno':
-      return '<div class="tp-qtext">' + previewRichHtml(q.tekst) + '</div>' +
+      return '<div class="tp-qtext">' + previewRichHtml(q.tekst) + '</div>' + shema +
         '<div class="tp-tf"><span>Tačno ☐</span><span>Netočno ☐</span></div>';
     case 'spoj': {
       let s = q.tekst ? '<div class="tp-qtext">' + previewRichHtml(q.tekst) + '</div>' : '';
-      s += '<div class="tp-match">';
+      s += shema + '<div class="tp-match">';
       (q.lijevo || []).forEach((l, i) => {
         s += '<div class="tp-match-left"><b>' + (i + 1) + '.</b><span class="tp-line-short"></span><span>' + previewRichHtml(l) + '</span></div>';
       });
@@ -1578,12 +1869,13 @@ function previewItemHtml(q) {
       return s + '</div>';
     }
     case 'puni':
-      return '<div class="tp-qtext">' + previewRichHtml(q.tekst) + '</div><div class="tp-lines"><span></span><span></span></div>';
+      return '<div class="tp-qtext">' + previewRichHtml(q.tekst) + '</div>' + shema + '<div class="tp-lines"><span></span><span></span></div>';
     case 'racunski':
-      return '<div class="tp-qtext">' + previewRichHtml(q.tekst) + '</div>' +
+    case 'shema':
+      return '<div class="tp-qtext">' + previewRichHtml(q.tekst) + '</div>' + shema +
         '<div class="tp-lines"><span></span><span></span><span></span></div>';
     default:
-      return '<div class="tp-qtext">' + previewRichHtml(q.tekst || '') + '</div>';
+      return '<div class="tp-qtext">' + previewRichHtml(q.tekst || '') + '</div>' + shema;
   }
 }
 
@@ -1614,6 +1906,7 @@ function previewSolutionItem(q, opts) {
       core = '<b>Odgovor:</b> ' + previewRichHtml(q.odgovor || '');
       break;
     case 'racunski':
+    case 'shema':
       core = '<b>Odgovor:</b> ' + previewRichHtml(q.odgovor || '');
       if (q.postupak) extra += '<div class="tp-sol-extra"><b>Postupak:</b> ' + previewRichHtml(q.postupak) + '</div>';
       break;
@@ -1835,9 +2128,40 @@ async function tryTexlive(latex) {
   throw new Error('TeXLive: ' + (text ? extractCompileError(text) : 'HTTP ' + resp.status));
 }
 
+async function tryServerCompile(latex) {
+  const resp = await fetch('/api/compile', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ latex }),
+    signal: timeoutSignal(115000)
+  });
+  const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+  if (resp.ok && contentType.includes('pdf')) {
+    const blob = await resp.blob();
+    if (await isPDF(blob)) return blob;
+  }
+  if (resp.status === 404 || resp.status === 405) throw new Error('HTTP ' + resp.status);
+  const text = await resp.text();
+  let detail = '';
+  if (text) {
+    try {
+      const data = JSON.parse(text);
+      if (Array.isArray(data.errors) && data.errors.length) detail = data.errors.join(' | ');
+      else if (data.error) detail = String(data.error);
+      else if (data.message) detail = String(data.message);
+    } catch (_) {
+      detail = extractCompileError(text);
+    }
+  }
+  throw new Error(detail || ('HTTP ' + resp.status));
+}
+
 async function compileLatex(latex) {
   const errors = [];
 
+  /* 1) Direktno preko latex.ytotech.com (brzo, bez trošenja serverless funkcije).
+        Ako kvota pukne, nema smisla zvati ostale kompajlere — odmah na rezervu. */
+  let quotaHit = false;
   for (const compiler of ['pdflatex', 'xelatex', 'lualatex']) {
     const attempts = compiler === 'pdflatex' ? 2 : 1;
     for (let attempt = 1; attempt <= attempts; attempt++) {
@@ -1846,6 +2170,7 @@ async function compileLatex(latex) {
       } catch (err) {
         const msg = err && err.message ? err.message : String(err);
         errors.push(msg);
+        if (/QUOTA_EXCEEDED|HTTP 429\b/.test(msg)) { quotaHit = true; break; }
         if (attempt < attempts && !/HTTP (400|422)/.test(msg)) {
           await new Promise((r) => setTimeout(r, 1000));
           continue;
@@ -1853,8 +2178,19 @@ async function compileLatex(latex) {
         break;
       }
     }
+    if (quotaHit) break;
   }
 
+  /* 2) Rezervna serverless ruta: ytotech sa serverske IP adrese, pa texlive.net
+        (texlive.net preusmjerava PDF, što preglednik blokira zbog CORS-a). */
+  try {
+    return await tryServerCompile(latex);
+  } catch (err) {
+    const msg = err && err.message ? err.message : String(err);
+    if (!/^HTTP (404|405)$/.test(msg)) errors.push(msg);
+  }
+
+  /* 3) Direktni texlive.net (radi u okruženjima bez CORS ograničenja / bez API rute). */
   try {
     return await tryTexlive(latex);
   } catch (err) {
@@ -2609,6 +2945,7 @@ function bindEvents() {
     });
   });
   $('includeSolutions').addEventListener('change', updateSummary);
+  if ($('includeDiagrams')) $('includeDiagrams').addEventListener('change', updateSummary);
 }
 
 function initApp() {
